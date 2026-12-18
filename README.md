@@ -1,0 +1,89 @@
+# TV on Linux: DVB-T2 with a USB tuner, Raspberry Pi, TVHeadend and Kodi
+
+A practical reference for watching free-to-air terrestrial TV (DVB-T / DVB-T2 HEVC) on Linux with a cheap USB tuner.
+It covers choosing the tuner, getting the driver working, scanning channels by hand, watching in a desktop player, and building a full media center with TVHeadend and Kodi on a Raspberry Pi. 
+It also covers what to expect on Android.
+
+The examples come from a real setup in Poland (DVB-T2 HEVC, 256-QAM) with a Rebel KOM1060 stick (Astrometa clone, USB `15f4:0131`, RTL2832P + R828D + Sony CXD2837ER) on a Raspberry Pi 4 and Pi 5.
+Most of it applies to any DVB-T2 country and any Linux-supported stick.
+
+## The chain in one picture
+
+```
+antenna ─► USB tuner ─► kernel driver ─► /dev/dvb/adapter0 ─► backend (TVHeadend) ─► clients (Kodi, VLC, Jellyfin, phone)
+                         rtl28xxu          frontend1 = T2       scans, EPG, DVR,          decode HEVC and show it
+                         cxd2841er         dvr0 = stream        HTSP :9982 / HTTP :9981
+                         r820t
+```
+
+Without a backend, a desktop app (VLC, mpv, Kaffeine) opens `/dev/dvb` itself, and nothing else can use the tuner at the same time.
+
+## Contents
+
+| # | Page | What you get |
+|---|------|--------------|
+| 1 | [Choosing a tuner](docs/01-tuner-comparison.md) | Chip architectures, what makes a stick DVB-T2 capable, comparison tables, what to check before buying |
+| 2 | [Rebel KOM1060 in detail](docs/02-rebel-kom1060.md) | Chips, USB ID, kernel modules, the two frontends, dmesg, known issues |
+| 3 | [Intro to dvb-tools](docs/03-dvb-tools.md) | Installing `dvbv5-scan`, `dvbv5-zap`, `dvb-fe-tool`, `dvb-format-convert`; what each does and how to read their output |
+| 4 | [Frequency scanning manual](docs/04-frequency-scanning.md) | Building VHF/UHF scan files by hand, getting a first lock, full-band scan, finding your local muxes |
+| 5 | [Apps for watching TV](docs/05-watching-apps.md) | VLC, mpv, ffplay, Kaffeine in a window and fullscreen; media centers (Kodi, MythTV, VDR, Jellyfin) compared |
+| 6 | [TVHeadend review and setup](docs/06-tvheadend.md) | What it does, native vs Docker vs LibreELEC add-on, first-time configuration, streaming to the LAN |
+| 7 | [Kodi deployment guide](docs/07-kodi-deployment.md) | What to install where, DVB-T via TVHeadend, CEC remote, add-ons (Jellyfin, YouTube, Netflix, Amazon), network shares |
+| 8 | [Android considerations](docs/08-android.md) | Direct USB tuner on a phone (AndroidDvbDriver), Android as a network client, hubs, power, HEVC |
+| 9 | [FM and DAB+ radio](docs/09-fm-dab-radio.md) | Using the same stick as an RTL-SDR for FM and DAB+ |
+
+[`scripts/`](scripts/) holds small helper scripts used during testing. Every page also gives the plain bash commands, so the scripts are optional.
+
+## Quick start
+
+```bash
+# 1. Tools (Debian, Ubuntu, Raspberry Pi OS)
+sudo apt install dvb-tools ffmpeg
+
+# 2. Is the stick there?
+lsusb | grep -i -e 15f4 -e rtl
+ls /dev/dvb/adapter0/                       # demux0  dvr0  frontend0  frontend1  net0
+dvb-fe-tool -a 0 -f 1                       # Device Sony CXD2837ER DVB-T/T2/C demodulator [...]
+
+# 3. One known frequency first (example: 482 MHz, UHF ch 22)
+printf '[T]\n\tDELIVERY_SYSTEM = DVBT2\n\tFREQUENCY = 482000000\n\tBANDWIDTH_HZ = 8000000\n\tSTREAM_ID = 0\n' > mux3.conf
+dvbv5-zap -a 0 -f 1 -c one.conf -m T         # wait for "Lock (0x1f)", Ctrl+C
+dvbv5-scan -a 0 -f 1 -T 2 -o mux3-stations.conf mux3.conf
+
+# 4. Watch
+dvbv5-zap -a 0 -f 1 -c mux3-stations.conf -r "TVP1" &   # use a name from mux3-stations
+mpv /dev/dvb/adapter0/dvr0
+```
+
+Then read [page 4](docs/04-frequency-scanning.md) for the full-band scan and [page 6](docs/06-tvheadend.md) to make it permanent.
+
+## Recommended setup (short version)
+
+- **Tuner:** a stick with a real DVB-T2 demodulator that your kernel supports (see page 1). Use a proper roof or outdoor antenna on coax. A small indoor whip is often not enough for 256-QAM DVB-T2.
+- **Backend:** TVHeadend on the Pi (LibreELEC add-on) or on a server (Docker, host networking).
+- **Front-end:** Kodi with the Tvheadend HTSP client (`pvr.hts`) on a Pi 4 or Pi 5 over HDMI. The TV remote works through HDMI-CEC.
+- **Everything else:** any Kodi, VLC, Jellyfin or phone on the LAN watches through TVHeadend.
+
+## Lessons learned
+
+1. **Check the demodulator, not the tuner chip.** RTL2832U + R820T/R828D alone is DVB-T only. DVB-T2 needs a second demod chip (CXD2837ER, CXD2841ER, MN88472/3, Si2168).
+2. **Pick the right frontend.** Astrometa-type sticks show two frontends. `frontend0` (RTL2832) is DVB-T only; `frontend1` (Sony) does T/T2/C.
+3. **Ignore the "Signal dBm" number** that `cxd2841er` reports. It even jumps to 150 dBm with the antenna unplugged. Read the status bits instead: `0x1f` is LOCK, `0x0f` is sync without lock.
+4. **No lock means no channels file.** `dvbv5-scan` writes nothing when no service is found, which looks like a bug but isn't.
+5. **`dvbv5-scan` skips repeated frequencies in one file.** Scan DVB-T2 and DVB-T in two separate passes.
+6. **Antenna and placement matter most.** Indoor 0.5 m antenna: sync only, no lock. Same stick on a proper antenna cable: instant lock. Keep the stick away from the Pi on a short USB extension.
+7. **Decoding is the host's job.** Pi 5 decodes HEVC in hardware but H.264 only in software. Pi 4 has hardware decoders for both.
+
+## Status of this repo
+
+Written in December 2026 from a work in progress setup. Open items:
+
+- [ ] Full-band scan results and local mux list
+- [ ] MUX-8 (VHF): confirm whether it has switched from DVB-T to DVB-T2 in your region
+- [ ] Playing a single channel over HDMI on the Pi, end to end
+- [ ] Kodi configuration details and remote control setup
+- [ ] Android direct-USB test (OnePlus 12 + hub)
+
+## License
+
+Choose a license before publishing, for example CC BY 4.0 for the docs and MIT for the scripts.

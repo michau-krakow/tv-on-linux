@@ -1,0 +1,152 @@
+# 7. Kodi deployment guide
+
+[← Back to README](../README.md)
+
+## What runs where
+
+```
+                    ┌────────────────────────── Raspberry Pi 5 (or Pi 4) ──────────────────────────┐
+antenna ─► USB stick ─► kernel ─► TVHeadend (add-on or Docker) ─HTSP 127.0.0.1:9982─► Kodi ─HDMI+CEC─► TV
+                    └───────────────────────────────────────────────────────────────────────────────┘
+                                            │ HTSP / HTTP over LAN
+                                            ▼
+                      other Kodi, VLC, phone, Jellyfin (on Proxmox/NAS)
+NAS ─SMB/NFS─► Kodi (films, series, music) and TVHeadend (recordings)
+```
+
+| Component | Where | Why |
+|-----------|-------|-----|
+| USB tuner | Pi, on a short USB 2 extension | Keeps it away from the Pi's RF noise |
+| TVHeadend | Same Pi (simplest) or a server | Owns the tuner, EPG, recordings |
+| Kodi | Pi on the TV's HDMI | Front-end, decodes HEVC, CEC remote |
+| Recordings / media | USB SSD or NAS | SD cards wear out |
+| Jellyfin (optional) | Proxmox/NAS, not the Pi 5 | Transcoding needs a bigger CPU/GPU |
+
+## Choose the base OS
+
+| Base | Kodi | TVHeadend | Desktop | Choose when |
+|------|------|-----------|:-------:|-------------|
+| **LibreELEC 12.x** (Kodi 21). LE13 / Kodi 22 was at RC in Nov 2026 | Built in, boots straight into Kodi | Add-on from the LibreELEC repo | ❌ | **The Pi is a TV appliance (recommended)** |
+| Raspberry Pi OS (Trixie) | `sudo apt install kodi kodi-pvr-hts` (Pi repo build) | Docker or apt | ✅ | The Pi also runs other things |
+| OSMC | – | – | – | No Pi 5 build as of 2026 |
+
+Use the Raspberry Pi repo's Kodi on Pi OS, not Flatpak, so HEVC hardware decoding works.
+
+## Install: LibreELEC route
+
+1. **Flash** LibreELEC with Raspberry Pi Imager (*Media player OS → LibreELEC → Pi 5*). Boot, go through the wizard, enable SSH and Samba if you want them.
+2. **Hardware:** Pi 5 with 4 GB+, the official active cooler (software H.264 runs hot), official 27 W PSU, tuner on a USB extension, USB SSD for recordings.
+3. **TVHeadend:** *Add-ons → Install from repository → LibreELEC Add-ons → Services → Tvheadend Server 4.3*. Configure it at `http://<pi>:9981` as on [page 6](06-tvheadend.md). Enable only frontend1.
+4. **PVR client:** *Add-ons → Install from repository → Kodi Add-on repository → PVR clients → Tvheadend HTSP Client*. Configure: host `127.0.0.1`, HTSP port `9982`, user and password. Kodi reloads and *TV* appears in the main menu.
+5. **Kodi settings for TV:**
+   - *Settings → PVR & Live TV → General:* channel order, *Sync channel groups with backend* on.
+   - *Settings → PVR & Live TV → Guide:* days to display.
+   - *Settings → PVR & Live TV → Playback:* *Start playback minimised* off, *Switch channel immediately when using numeric keys* on.
+6. **Picture:**
+   - *Settings → Player → Videos → Adjust display refresh rate:* **On start/stop**.
+   - *Settings → System → Display → Whitelist:* include **1080p50**, leave out 1080p25/30. With rate doubling, interlaced channels are deinterlaced to 50p with BWDIF at low CPU cost.
+   - *Settings → Player → Videos → Allow hardware acceleration with DRM PRIME:* on (default on LibreELEC).
+7. **CEC remote:** turn on CEC in the TV (Anynet+, SimpLink, Bravia Sync, EasyLink, Viera Link…). In Kodi: *Settings → System → Input → Peripherals → CEC Adapter*. Set *Devices to power on at startup* (TV), *Switch source to this device on startup* and the power-off behaviour. LE13 changed some remote key mappings; check them after an upgrade.
+
+## Install: Raspberry Pi OS route
+
+```bash
+sudo apt update && sudo apt install kodi kodi-pvr-hts kodi-inputstream-adaptive
+# TVHeadend in Docker as on page 6, then in Kodi point pvr.hts at 127.0.0.1:9982
+```
+
+To start Kodi on boot without a desktop, run it as a systemd service for a dedicated user (`kodi --standalone`), or boot to the desktop and autostart it.
+
+## Live TV via TVHeadend: daily use
+
+| Action | Where |
+|--------|-------|
+| Channels | *TV → Channels*. Number keys or CH+/- on the CEC remote |
+| Guide | *TV → Guide*. EPG from the broadcast |
+| Record | Guide → programme → *Record*. Series timers also work |
+| Timeshift | Pause live TV. TVHeadend buffers it (enable timeshift in TVHeadend's config) |
+| Recordings | *TV → Recordings*, stored by TVHeadend |
+
+## Other add-ons
+
+Add-ons from the **official Kodi repository** are reviewed and safe to install. Third-party repositories are installed from a zip (*Settings → System → Add-ons → Unknown sources* on, then *Add-ons → Install from zip file*).
+
+| Add-on | Source | What it does | Status / notes (December 2026) |
+|--------|--------|--------------|-------------------------------|
+| **Jellyfin for Kodi** | Kodi Jellyfin repo (`https://kodi.jellyfin.org`) | Syncs Jellyfin libraries into Kodi's database, so they look like local media | Best if Jellyfin is your main library. Can clash with other tools that use Kodi's database |
+| **JellyCon** | Same repo | Browses Jellyfin like a streaming add-on, no sync | Easier with several servers or users, slightly slower browsing |
+| **YouTube** (`plugin.video.youtube`) | Official Kodi repo | YouTube browsing and playback | Needs your own Google API keys for reliable use |
+| **Netflix** (`plugin.video.netflix`, CastagnaIT) | Third-party repo (GitHub) | Netflix in Kodi | **The developer says work is suspended** because Netflix site changes break playback. Where it works, it is limited to SD on some Linux/Android devices. Do not plan around it |
+| **Amazon VOD** (`plugin.video.amazon-test`, Sandmann79) | Third-party repo, install from zip | Amazon Prime Video | Needs Widevine. Expect up to HD at best, and logins break from time to time |
+| **InputStream Adaptive** + **InputStream Helper** | Official repo / built in on LibreELEC | DASH/HLS playback and Widevine DRM, used by the add-ons above | On LibreELEC 12+, Pi 4 and Pi 5 use a 64-bit Widevine CDM taken from a ChromeOS image. Software decryption only (L3), so no 4K |
+| Other third-party services (Disney+, Max, etc.) | Various repos | Unofficial | Fragile, check each one. For subscription services, a cheap Android TV / Google TV stick on another HDMI input is usually the better answer |
+
+Avoid "all-in-one" piracy repositories and builds. They are a legal problem and a common malware source.
+
+## Playing from network shares
+
+### Add a source in Kodi
+
+*Videos → Files → Add videos… → Browse → Add network location*:
+
+| Protocol | Server | Path | Notes |
+|----------|--------|------|-------|
+| **SMB** (Windows, Samba, most NAS) | `nas` or IP | share name | User/password of the share |
+| **NFS** (Linux NAS, Proxmox) | `nas` | export path | Faster, no login. Export must allow the Pi's IP |
+| WebDAV / HTTP(S) | URL | path | For remote or web-based storage |
+| UPnP / DLNA | auto-discovered | – | Browse only, no library scraping |
+
+Then *Set content* (Movies, TV shows, Music) so Kodi scrapes artwork and metadata, and run *Update library*.
+
+LibreELEC SMB settings: *Settings → Services → SMB client*. Set *Minimum protocol version* to **SMB2** and *Maximum* to **SMB3**. Modern NAS boxes refuse SMB1.
+
+### Mount a share at OS level (for TVHeadend recordings)
+
+Kodi sources are visible only inside Kodi. For TVHeadend to record to a NAS, mount the share in the OS.
+
+LibreELEC (`/storage/.config/system.d/storage-recordings.mount`):
+
+```ini
+[Unit]
+Description=NAS recordings
+Requires=network-online.service
+After=network-online.service
+Before=kodi.service
+
+[Mount]
+What=//nas/recordings
+Where=/storage/recordings
+Options=username=tv,password=secret,rw,vers=3.0
+Type=cifs
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+systemctl enable storage-recordings.mount && systemctl start storage-recordings.mount
+```
+
+The unit file name must match the mount path (`/storage/recordings` → `storage-recordings.mount`). For NFS, use `What=nas:/export/recordings`, `Type=nfs`. On Raspberry Pi OS, use `/etc/fstab` or a systemd mount unit the same way. Then set TVHeadend's DVR path to `/storage/recordings`.
+
+## Checklist
+
+- [ ] LibreELEC flashed, cooler fitted, tuner on an extension
+- [ ] TVHeadend: frontend1 only, muxes scanned, services mapped, user created
+- [ ] pvr.hts on 127.0.0.1:9982, channels and EPG visible
+- [ ] Refresh-rate switching on, 1080p50 whitelisted
+- [ ] CEC working with the TV remote
+- [ ] Recording path on SSD/NAS
+- [ ] Network shares added and scraped
+- [ ] Optional: Jellyfin add-on, YouTube, other services
+
+## Sources
+
+- LibreELEC Pi FAQ: <https://wiki.libreelec.tv/raspberry_pi_faq>
+- LibreELEC deinterlacing on Pi 5: <https://forum.libreelec.tv/thread/27682-le-nightly-20231031-not-able-to-deinterlace-i25-to-p50-on-raspberry-pi-5/>
+- LibreELEC next release (LE13): <https://forum.libreelec.tv/thread/30654-next-libreelec-release/>
+- Widevine on Pi 4/5, LE12: <https://forum.libreelec.tv/thread/29798-questions-on-rpi4-5-and-32-64-bit-widevine-libs>
+- Jellyfin Kodi clients: <https://jellyfin.org/docs/general/clients/kodi>
+- Netflix add-on: <https://github.com/CastagnaIT/plugin.video.netflix>
+- Amazon VOD add-on: <https://github.com/Sandmann79/xbmc>
+- OSMC Pi 5 status: <https://discourse.osmc.tv/t/support-rpi-5/109596>
