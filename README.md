@@ -32,7 +32,7 @@ Without a backend, a desktop app (VLC, mpv, Kaffeine) opens `/dev/dvb` itself, a
 | 8 | [Android considerations](docs/08-android.md) | Direct USB tuner on a phone (AndroidDvbDriver), Android as a network client, hubs, power, HEVC |
 | 9 | [FM and DAB+ radio](docs/09-fm-dab-radio.md) | Using the same stick as an RTL-SDR for FM and DAB+ |
 
-[`scripts/`](scripts/) holds small helper scripts used during testing. Every page also gives the plain bash commands, so the scripts are optional.
+[`scripts/`](scripts/) holds small helper scripts used during testing: a quick stick check, the full-band scan file builder, the scan, and playback. See [scripts/README.md](scripts/README.md) for the test procedure. Every page also gives the plain bash commands, so the scripts are optional.
 
 ## Quick start
 
@@ -47,12 +47,12 @@ dvb-fe-tool -a 0 -f 1                       # Device Sony CXD2837ER DVB-T/T2/C d
 
 # 3. One known frequency first (example: 482 MHz, UHF ch 22)
 printf '[T]\n\tDELIVERY_SYSTEM = DVBT2\n\tFREQUENCY = 482000000\n\tBANDWIDTH_HZ = 8000000\n\tSTREAM_ID = 0\n' > mux3.conf
-dvbv5-zap -a 0 -f 1 -c one.conf -m T         # wait for "Lock (0x1f)", Ctrl+C
+dvbv5-zap -a 0 -f 1 -c mux3.conf -m T        # wait for "Lock (0x1f)", Ctrl+C
 dvbv5-scan -a 0 -f 1 -T 2 -o mux3-stations.conf mux3.conf
 
 # 4. Watch
 dvbv5-zap -a 0 -f 1 -c mux3-stations.conf -r "TVP1" &   # use a name from mux3-stations
-mpv /dev/dvb/adapter0/dvr0
+mpv --hwdec=drm /dev/dvb/adapter0/dvr0          # --hwdec=drm: hardware HEVC on a Pi
 ```
 
 Then read [page 4](docs/04-frequency-scanning.md) for the full-band scan and [page 6](docs/06-tvheadend.md) to make it permanent.
@@ -73,14 +73,17 @@ Then read [page 4](docs/04-frequency-scanning.md) for the full-band scan and [pa
 5. **`dvbv5-scan` skips repeated frequencies in one file.** Scan DVB-T2 and DVB-T in two separate passes.
 6. **Antenna and placement matter most.** Indoor 0.5 m antenna: sync only, no lock. Same stick on a proper antenna cable: instant lock. Keep the stick away from the Pi on a short USB extension.
 7. **Decoding is the host's job.** Pi 5 decodes HEVC in hardware but H.264 only in software. Pi 4 has hardware decoders for both.
+8. **mpv needs `--hwdec=drm` on a Pi.** Without it a Pi 4 decodes 1080p50 HEVC in software at ~1.4 cores and drops a quarter of the frames; with it, ~0.4 core.
+9. **The full-band scan is slow.** 60 frequencies with `-T 2` take about 25 minutes. Scan once, then give TVHeadend only the muxes you found.
 
 ## Status of this repo
 
 Written in December 2026 from a work in progress setup. Open items:
 
-- [ ] Full-band scan results and local mux list
-- [ ] MUX-8 (VHF): confirm whether it has switched from DVB-T to DVB-T2 in your region
-- [ ] Playing a single channel over HDMI on the Pi, end to end
+- [x] Full-band scan results and local mux list (5 muxes, 67 services, [page 4](docs/04-frequency-scanning.md#example-result-house-antenna-pi-4-december-2026))
+- [ ] MUX-8 (VHF): the DVB-T2 scan found nothing on VHF; a DVB-T pass has not been run yet
+- [ ] 594 MHz locks but gives no services: find out what it is
+- [x] Playing a single channel over HDMI on the Pi, end to end (TVN, mpv with hardware HEVC on a Pi 4)
 - [ ] Kodi configuration details and remote control setup
 - [ ] Android direct-USB test (OnePlus 12 + hub)
 

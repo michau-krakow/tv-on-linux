@@ -2,14 +2,69 @@
 
 Small scripts used while testing the KOM1060 / Astrometa stick. Each docs page also shows the plain bash commands, so you don't need them.
 
-| Script | What it does | Usage |
-|--------|--------------|-------|
-| [`kom1060-test.sh`](kom1060-test.sh) | Checks modules, dmesg and frontends, then scans UHF 21–48 | `./kom1060-test.sh [adapter] [frontend]` (default `0 1`) |
-| [`mk-fullband.sh`](mk-fullband.sh) | Writes `full-t2.conf` and `full-t.conf`: VHF E2–E12 (7 MHz) + UHF 21–69 (8 MHz), 60 frequencies | `bash mk-fullband.sh` |
-| [`scan-pl.sh`](scan-pl.sh) | Runs separate DVB-T2 and DVB-T passes for a list of MHz values and merges them into `channels.conf` | `./scan-pl.sh 482 538 554` (no args = UHF 21–48) |
-| [`play.sh`](play.sh) | Records 30 s of a channel, prints the codecs with ffprobe, plays the clip with ffplay | `./play.sh "TVP1 HD" [adapter] [frontend]` |
-| [`conf2vlc.sh`](conf2vlc.sh) | Converts a `channels.conf` into a VLC playlist (one self-tuning entry per service) so VLC plays TV on its own | `./conf2vlc.sh channels.conf > channels.m3u` (`-x` for XSPF) |
+All scripts use adapter 0, frontend 1 (the Sony CXD2837ER, the one that does DVB-T2) and work in the **current folder**. Keep scan files and recordings in a working folder outside the repo, for example `~/dvb`.
 
-Requirements: `dvb-tools` (or `v4l-utils`) and `ffmpeg`. Output goes to `~/kom1060-test/` unless `OUT=` is set.
+| Script | What it does | Time |
+|--------|--------------|------|
+| [`kom1060-test.sh`](kom1060-test.sh) | Quick check: USB ID, kernel drivers, blacklist, `/dev/dvb` nodes, `video` group, frontends. No scan | ~2 s |
+| [`make-fullband.sh`](make-fullband.sh) | Writes `dvb-t2.conf`: VHF E2–E12 (7 MHz) + UHF 21–69 (8 MHz), 60 frequencies, DVB-T2 PLP 0 | instant |
+| [`scan-dvb-t2.sh`](scan-dvb-t2.sh) | Scans `dvb-t2.conf` and writes `channels.conf` | ~25 min |
+| [`play.sh`](play.sh) | Records 30 s of one channel from `channels.conf`, prints the codecs, plays the clip with ffplay | ~35 s |
+| [`conf2vlc.sh`](conf2vlc.sh) | Converts `channels.conf` into a VLC playlist (one self-tuning entry per service) | instant |
 
-`kom1060-test.sh` puts T and T2 entries with the same frequency in one file, and `dvbv5-scan` skips the repeats. Use `scan-pl.sh` or `mk-fullband.sh` for complete results.
+Requirements: `dvb-tools` (or `v4l-utils`), `ffmpeg`, `mpv`.
+
+## Test procedure
+
+### 1. Check the stick
+
+```bash
+~/tv-on-linux/scripts/kom1060-test.sh
+```
+
+Pass: the USB line shows `15f4:0131`, the four modules `dvb_usb_rtl28xxu rtl2832 cxd2841er r820t` are loaded, `/dev/dvb/adapter0/` has `frontend0` and `frontend1`, and frontend1 lists `DVBT2`. Anything marked `!!` needs fixing first ([page 2](../docs/02-rebel-kom1060.md)).
+
+### 2. Check the antenna on one known mux (optional, 10 s)
+
+```bash
+mkdir -p ~/dvb && cd ~/dvb
+printf '[T]\n\tDELIVERY_SYSTEM = DVBT2\n\tFREQUENCY = 490000000\n\tBANDWIDTH_HZ = 8000000\n\tSTREAM_ID = 0\n' > one.conf
+dvbv5-zap -a 0 -f 1 -c one.conf -m T          # Ctrl+C after a few lines
+```
+
+Pass: `Lock (0x1f)` with C/N of 20 dB or more. `Sync (0x0f)` or `(0x00)` means fix the antenna before scanning, or the scan will find nothing.
+
+### 3. Full-band scan
+
+```bash
+cd ~/dvb
+~/tv-on-linux/scripts/make-fullband.sh        # 60 frequencies in dvb-t2.conf
+~/tv-on-linux/scripts/scan-dvb-t2.sh          # about 25 minutes, writes channels.conf
+```
+
+Pass: `channels.conf` exists. Summarise it:
+
+```bash
+grep -c '^\[' channels.conf                                # services
+awk '/FREQUENCY/{print int($3/1e6)" MHz"}' channels.conf | sort -n | uniq -c   # services per mux
+```
+
+Reference result (house antenna, December 2026): 67 services on 474, 482, 490, 506 and 650 MHz.
+
+### 4. Playback
+
+```bash
+cd ~/dvb
+dvbv5-zap -a 0 -f 1 -c channels.conf TVN -p -t 20 -o tvn.ts      # record 20 s
+ffprobe -hide_banner -v error -show_entries stream=codec_type,codec_name,width,height,r_frame_rate -of compact tvn.ts
+dvbv5-zap -a 0 -f 1 -c channels.conf TVN -p -o - | mpv --hwdec=drm -   # live, q to quit
+```
+
+Pass: `hevc` 1920x1080 at 50/1, `eac3` audio, and mpv prints `Using hardware decoding (drm)`. A few HEVC reference errors in the first second are normal.
+
+`./play.sh "TVN"` does the record + ffprobe + ffplay part in one go (ffplay decodes in software, so it is a codec check, not a smoothness test).
+
+## Notes
+
+- `dvbv5-scan` skips a frequency it has already seen in the same file, so a DVB-T pass (for a mux still on old DVB-T) needs its own file. See [page 4](../docs/04-frequency-scanning.md#step-2-full-band-scan-in-plain-bash).
+- Only one program can use the tuner at a time. Stop `dvbv5-zap`, VLC or TVHeadend before running a scan.

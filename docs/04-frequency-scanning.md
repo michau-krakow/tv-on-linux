@@ -49,7 +49,7 @@ dvbv5-scan -a 0 -f 1 -T 2 -v -o mux-channels.conf one.conf
 
 ## Step 2: full-band scan in plain bash
 
-Build two files, one for each delivery system, because `dvbv5-scan` drops repeated frequencies within a file.
+One scan file with every European TV channel as DVB-T2, PLP 0:
 
 ```bash
 # DVB-T2 scan file: VHF E2–E4, E5–E12 (7 MHz) and UHF 21–69 (8 MHz)
@@ -58,32 +58,28 @@ entry() { printf '[%s]\n\tDELIVERY_SYSTEM = DVBT2\n\tFREQUENCY = %s\n\tBANDWIDTH
   for ch in 2 3 4;        do entry "E$ch"  $(( (365 + 70*ch) * 100000 )) 7000000; done
   for ch in $(seq 5 12);  do entry "E$ch"  $(( (1425 + 70*ch) * 100000 )) 7000000; done
   for ch in $(seq 21 69); do entry "CH$ch" $(( (306 + 8*ch) * 1000000 ))  8000000; done
-} > full-t2.conf
+} > dvb-t2.conf
 
-# Same list as DVB-T (no STREAM_ID)
-sed 's/DVBT2/DVBT/; /STREAM_ID/d' full-t2.conf > full-t.conf
+grep -c '^\[' dvb-t2.conf     # 60
 
-grep -c '^\[' full-t2.conf     # 60
+dvbv5-scan -a 0 -f 1 -T 2 -o channels.conf dvb-t2.conf
 ```
 
-Faster, UHF 21–48 only:
+The full band takes about **25 minutes** on a Pi 4. `-T 2` doubles the timeouts, which helps T2 lock on marginal signals, and is most of the reason it is slow. To save time, scan UHF 21–48 only (where Polish TV lives today):
 
 ```bash
 for ch in $(seq 21 48); do printf '[CH%s]\n\tDELIVERY_SYSTEM = DVBT2\n\tFREQUENCY = %s\n\tBANDWIDTH_HZ = 8000000\n\tSTREAM_ID = 0\n\n' $ch $(( (306+8*ch)*1000000 )); done > uhf-t2.conf
-sed 's/DVBT2/DVBT/; /STREAM_ID/d' uhf-t2.conf > uhf-t.conf
 ```
 
-Scan both passes and merge:
+The same steps are in [`scripts/`](../scripts/): [`make-fullband.sh`](../scripts/make-fullband.sh) writes `dvb-t2.conf` and [`scan-dvb-t2.sh`](../scripts/scan-dvb-t2.sh) scans it into `channels.conf`.
+
+**A mux still on old DVB-T** (MUX-8 in some regions) needs a second pass from a separate file, because `dvbv5-scan` skips a frequency it has already seen in the same file:
 
 ```bash
-dvbv5-scan -a 0 -f 1 -T 2 -o ch-t2.conf full-t2.conf
-dvbv5-scan -a 0 -f 1 -T 2 -o ch-t.conf  full-t.conf
-cat ch-t2.conf ch-t.conf 2>/dev/null > channels.conf
+sed 's/DVBT2/DVBT/; /STREAM_ID/d' dvb-t2.conf > dvb-t.conf
+dvbv5-scan -a 0 -f 1 -T 2 -o channels-t.conf dvb-t.conf
+cat channels-t.conf >> channels.conf 2>/dev/null     # only written if it found anything
 ```
-
-Each pass takes a few minutes. `-T 2` doubles the timeouts, which helps T2 lock on marginal signals.
-
-The same file builder is in [`scripts/mk-fullband.sh`](../scripts/mk-fullband.sh), and [`scripts/scan-pl.sh`](../scripts/scan-pl.sh) runs both passes for a list of MHz values.
 
 ## Step 3: find your stations
 
@@ -98,17 +94,40 @@ awk '/^\[/{n=$0} /FREQUENCY/{print $3/1e6" MHz "n}' channels.conf | sort -n
 awk '/FREQUENCY/{print $3/1e6}' channels.conf | sort -n | uniq -c
 ```
 
-A typical Polish result is 4–5 frequencies and about 30 services. Compare the frequencies with the gov.pl finder to see which transmitter you are receiving. If a mux is missing, the signal from that direction may be weaker, or it may come from a different mast.
+Compare the frequencies with the gov.pl finder to see which transmitter you are receiving. If a mux is missing, the signal from that direction may be weaker, or it may come from a different mast.
+
+### Example result (house antenna, Pi 4, December 2026)
+
+Full-band DVB-T2 scan, 60 frequencies: **67 services on 5 muxes**, C/N 22–28 dB, all `Lock (0x1f)`. Nothing on VHF.
+
+| Frequency | UHF ch | Mux | TV | Radio | Examples |
+|-----------|:------:|-----|:--:|:-----:|----------|
+| 474 MHz | 22 | MUX-1 *(TV + radio)* | 12 | 18 | Polsat News, TVN 24, TVN Turbo, Eurosport 1/2, Eleven Sports 1/2; RMF FM, Radio ZET, TOK FM |
+| 482 MHz | 23 | MUX-3 (TVP) | 13 | – | TVP1, TVP2, TVP3 (regional), TVP Info, TVP Sport, TVP Kultura |
+| 490 MHz | 24 | MUX-2 (commercial) | 8 | – | Polsat, **TVN**, TV4, TV Puls, TVN 7, Puls 2, TV6, Super Polsat |
+| 506 MHz | 26 | MUX-6 (TVP) | 8 | – | TVP Polonia, TVP Dokument, TVP Rozrywka, TVP Nauka, Belsat |
+| 650 MHz | 43 | local / MUX-4 | 8 | – | Eska TV, TTV, Polo TV, Antena HD, TV Trwam, Stopklatka, Fokus TV, Wydarzenia 24 |
+| 594 MHz | 35 | ? | – | – | Locks (C/N 24.9 dB) but the scan saves no services. Not investigated yet |
+
+The mux names in the table are a best guess from the channel line-ups; check them in the gov.pl finder for your transmitter. The scan reports frequencies with a small offset (e.g. `490024862`), which is the tuner's measured centre and is fine to keep.
 
 ## Step 4: verify a channel
 
 ```bash
-dvbv5-zap -a 0 -f 1 -c channels.conf "TVP1 HD" -p -t 20 -o test.ts
+dvbv5-zap -a 0 -f 1 -c channels.conf "TVN" -p -t 20 -o test.ts
 ffprobe -hide_banner test.ts 2>&1 | grep -E 'Stream|Program'
 ffplay test.ts
 ```
 
 Expect `hevc` 1920x1080 video. If it plays smoothly, the whole chain works.
+
+Real result for TVN (490 MHz, December 2026): HEVC 1920x1080 at 50 fps, E-AC3 audio (Polish) plus AC3 (original language), DVB teletext and DVB subtitles. 20 s of the one service is about 11 MB. A few `Could not find ref with POC` / `PPS id out of range` messages at the very start are normal: the recording begins in the middle of a group of pictures, and decoding settles at the first keyframe.
+
+Watch it live (Pi 4, hardware HEVC):
+
+```bash
+dvbv5-zap -a 0 -f 1 -c channels.conf TVN -p -o - | mpv --hwdec=drm -
+```
 
 ## Step 5: make it permanent
 

@@ -52,7 +52,9 @@ Use the Raspberry Pi repo's Kodi on Pi OS, not Flatpak, so HEVC hardware decodin
 
 ```bash
 sudo apt update && sudo apt install kodi kodi-pvr-hts kodi-inputstream-adaptive
-# TVHeadend in Docker as on page 6, then in Kodi point pvr.hts at 127.0.0.1:9982
+# Kodi 21.3 comes from the Raspberry Pi repo (archive.raspberrypi.com), kodi-pvr-hts from Debian
+sudo apt install tvheadend      # native 4.3 package from the Raspberry Pi repo, or Docker as on page 6
+# then in Kodi point pvr.hts at 127.0.0.1:9982
 ```
 
 To start Kodi on boot without a desktop, run it as a systemd service for a dedicated user (`kodi --standalone`), or boot to the desktop and autostart it.

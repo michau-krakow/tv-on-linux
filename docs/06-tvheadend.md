@@ -31,7 +31,7 @@ TVHeadend is a free, open-source TV streaming server and recorder for Linux. It 
 |--------|-----|----------|
 | **LibreELEC add-on** | Add-ons → LibreELEC repo → Services → *Tvheadend Server 4.3* | One Pi that does everything (recommended) |
 | **Docker** on Pi OS / server | `lscr.io/linuxserver/tvheadend` (amd64 and arm64) | A Pi or server that runs other services too |
-| **Native package** | Distro or tvheadend.org packages | Bare-metal Debian/Ubuntu |
+| **Native package** | Raspberry Pi OS Trixie: `sudo apt install tvheadend` (4.3 from the Raspberry Pi repo). Debian/Ubuntu: tvheadend.org packages | Pi OS desktop or bare-metal Debian/Ubuntu |
 | **Proxmox** | USB passthrough to a VM (simplest), or bind-mount `/dev/dvb` into a privileged LXC | Central server. The host kernel must have `dvb_usb_rtl28xxu` loaded for LXC |
 
 ### Docker compose

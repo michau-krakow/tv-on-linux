@@ -18,6 +18,15 @@ Polish DVB-T2 is **HEVC (H.265) 1080p**. Old DVB-T (MUX-8 while it lasts) is **H
 | x86 PC (Intel iGPU, AMD) | Hardware via VA-API on most chips since ~2016 | Hardware | Check `vainfo` |
 | Android phones/TV boxes | Hardware on most current SoCs | Hardware | |
 
+### Measured on a Pi 4 (TVN, HEVC 1080p50, mpv 0.40, Pi OS Trixie, desktop on a 1080p60 HDMI TV)
+
+| mpv option | Decoder | mpv CPU | Dropped frames in ~25 s | Verdict |
+|------------|---------|:-------:|:-----------------------:|---------|
+| `--hwdec=drm` | `rpi-hevc-dec` (V4L2 stateless), output `drm_prime` | ~0.4 core | 56 (~4 %) | Use this |
+| default (`--hwdec=no`) | FFmpeg software | ~1.4 cores | 323 (~25 %) | Too slow for 1080p50 |
+
+mpv does **not** pick hardware decoding by default; pass `--hwdec=drm` (or put `hwdec=drm` in `~/.config/mpv/mpv.conf`). The remaining drops with `drm` are most likely the 50 fps channel shown on a 60 Hz desktop mode; a media center that switches the TV to 50 Hz (Kodi, *Adjust display refresh rate*) avoids them. During the tests the SoC reached 77–81 °C and `vcgencmd get_throttled` reported `0x80000` (soft temperature limit has been hit), so give a Pi 4 a heatsink or fan if it will run TV for hours.
+
 On a Pi 5, check CPU load with `htop` while a channel plays. Generic builds (Flatpak, other distros) may not use the Pi's HEVC decoder. The Pi HEVC driver was still going through mainline kernel review in 2026, so use Raspberry Pi OS or LibreELEC packages.
 
 ## Standalone desktop apps
@@ -40,7 +49,7 @@ dvbv5-zap -a 0 -f 1 -c channels.conf "TVP1 HD" -p
 mpv /dev/dvb/adapter0/dvr0            # add --fs for fullscreen
 
 # or one pipe
-dvbv5-zap -a 0 -f 1 -c channels.conf "TVP1 HD" -p -o - | mpv --fs -
+dvbv5-zap -a 0 -f 1 -c channels.conf "TVP1 HD" -p -o - | mpv --hwdec=drm --fs -   # --hwdec=drm: Pi hardware HEVC
 ```
 
 Changing channel means stopping and re-running `dvbv5-zap` with another name. mpv never tunes the card itself, so this is always **two processes**: a tuner (`dvbv5-zap`) feeding a player (`mpv`). For a single self-tuning app, use VLC below.
