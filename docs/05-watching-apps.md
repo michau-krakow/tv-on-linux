@@ -27,7 +27,7 @@ On a Pi 5, check CPU load with `htop` while a channel plays. Generic builds (Fla
 | **mpv** | `apt install mpv` | Via `dvbv5-zap` pipe or `dvr0` | ❌ | ❌ | Window; `f` toggles fullscreen, `--fs` starts fullscreen | Fastest way to test decoding |
 | **ffplay** | part of `ffmpeg` | Via file/pipe | ❌ | ❌ | Window; `f` fullscreen | Quick checks of a recorded `.ts` |
 | **VLC** | `apt install vlc` | ✅ via `dvb-t2://` MRL, XSPF playlist, or TVHeadend M3U | Basic (from stream) | ✅ | Window; `f` or double-click fullscreen | Best general player, good for LAN playlists |
-| **Kaffeine** (KDE) | `apt install kaffeine` | ✅ via libdvbv5 | ✅ | ✅ scheduled | Full TV app in a window, fullscreen mode | Closest to a "TV set" on the desktop |
+| **Kaffeine** (KDE) | `apt install kaffeine` | ✅ via libdvbv5 | ✅ | ✅ scheduled | Full TV app in a window, fullscreen mode | ⚠️ **Dead end (v2.0.19): segfaults when saving a scan.** See below |
 | `dvbv5-zap` | `apt install dvb-tools` | ✅ | ❌ | ✅ to `.ts` | – | Tuning and recording engine for the others |
 | `w_scan2` | build or distro package | ✅ | ❌ | ❌ | – | Blind scan that writes VLC/zap lists |
 
@@ -43,14 +43,20 @@ mpv /dev/dvb/adapter0/dvr0            # add --fs for fullscreen
 dvbv5-zap -a 0 -f 1 -c channels.conf "TVP1 HD" -p -o - | mpv --fs -
 ```
 
-Changing channel means stopping and re-running `dvbv5-zap` with another name.
+Changing channel means stopping and re-running `dvbv5-zap` with another name. mpv never tunes the card itself, so this is always **two processes**: a tuner (`dvbv5-zap`) feeding a player (`mpv`). For a single self-tuning app, use VLC below.
 
 ### VLC
 
-Three ways to feed it:
+**VLC is the one standalone app that tunes the card itself** — no separate `dvbv5-zap`. Give it a channel playlist once and it behaves like a TV with a channel list. Four ways to feed it:
 
 ```bash
-# 1. A playlist from a blind scan
+# 0. Convert the channels.conf you already scanned (page 4) into a VLC playlist.
+#    One self-tuning entry per service; no w_scan2 build needed. This is the
+#    easiest route if dvbv5-scan already works for you.
+scripts/conf2vlc.sh channels.conf > channels.m3u && vlc channels.m3u   # -x for .xspf
+
+# 1. A playlist from a blind scan (w_scan2, NOT the old w_scan: only w_scan2 tunes DVB-T2).
+#    w_scan2 is not in the Debian/Pi OS repos — build it (see page 4).
 w_scan2 -ft -c PL -L > channels.xspf && vlc channels.xspf
 
 # 2. Direct tuning (VLC 3.x syntax, check `vlc -H` for the dvb options in your version)
@@ -62,9 +68,15 @@ vlc "http://<tvh-host>:9981/playlist/channels"
 
 VLC hotkeys: `f` fullscreen, `n`/`p` next/previous playlist item, `e` frame step, `Ctrl+R` open recording. In fullscreen, the playlist behaves like a channel list.
 
-### Kaffeine
+### Kaffeine — broken, avoid for now
 
-Kaffeine is the most complete desktop TV app: channel list, EPG, scheduled recording and timeshift. Open **Television → Configure Television**, pick the adapter and frontend1 (Sony CXD2837ER), choose a source (or "autoscan"), then **Channels → Start scan**. It uses libdvbv5, the same library as `dvbv5-scan`. Kaffeine is a KDE app; it runs on Raspberry Pi OS but pulls in a lot of KDE libraries.
+> **Dead end (Kaffeine 2.0.19).** Kaffeine detects both frontends, scans DVB-T2 correctly and finds the channels — but **segfaults the moment you add more than one channel from the scan results and click OK** (`Naruszenie ochrony pamięci` / "segmentation fault"). This is a confirmed upstream bug reproduced on Arch, Manjaro, Flatpak and Raspberry Pi OS, not a local misconfiguration; a scanned channel with `AudioPid = -1` (e.g. a not-yet-broadcasting placeholder) is the suspected trigger.
+>
+> **Workarounds:** add channels **one at a time** (a single add saves fine), or deselect placeholder / no-audio channels before clicking OK. Channels are stored in an SQLite database at `~/.local/share/kaffeine/sqlite.db` (no plain-text `channels.dvb` anymore), so there is no clean external import — hand-editing the DB is how you get the bad PID that crashes it in the first place.
+>
+> Since `dvbv5-scan` + VLC already give a working, self-tuning setup, Kaffeine is not worth the fight today. Revisit it after a fixed release (post-2.0.19).
+
+When it works, Kaffeine is the most complete desktop TV app: channel list, EPG, scheduled recording and timeshift, all on libdvbv5. Setup is **Television → Configure Television**, pick the adapter and frontend1 (Sony CXD2837ER), choose a source (or "autoscan"), then **Channels → Start scan**. It is a KDE app and pulls in a lot of KDE libraries on Raspberry Pi OS.
 
 ## Media centers and backends
 
@@ -85,7 +97,7 @@ Kaffeine is the most complete desktop TV app: channel list, EPG, scheduled recor
 | Goal | Use |
 |------|-----|
 | Prove the tuner and decoding work | `dvbv5-zap` + `mpv` |
-| Watch at a desk, keyboard and mouse | VLC or Kaffeine |
+| Watch at a desk in one self-tuning app | VLC with a channel playlist (Kaffeine is broken — see above) |
 | TV on the big screen with a remote and a guide | Kodi + TVHeadend ([pages 6](06-tvheadend.md) and [7](07-kodi-deployment.md)) |
 | TV in a browser or Jellyfin app | Jellyfin on a server, reading TVHeadend |
 | TV on a phone | Kodi for Android or VLC with the TVHeadend playlist ([page 8](08-android.md)) |
@@ -96,3 +108,5 @@ Kaffeine is the most complete desktop TV app: channel list, EPG, scheduled recor
 - LibreELEC: Pi 5 "will never hardware decode H264": <https://forum.libreelec.tv/thread/29923-rpi5-heating-and-iptv-playback-experience-severe-stuttering/>
 - Pi HEVC driver review, LKML March 2026: <https://lkml.iu.edu/hypermail/linux/kernel/2603.0/12479.html>
 - Jellyfin Live TV: <https://jellyfin.org/docs/general/server/live-tv/index.html>
+- Kaffeine crash on multi-channel save (KDE Bug 501825 / 505497, Debian #1110405): <https://bugs.debian.org/cgi-bin/bugreport.cgi?bug=1110405>
+- Kaffeine channel storage in `sqlite.db`: <https://sites.google.com/site/mtrons/linux-dvb/kaffeine>
