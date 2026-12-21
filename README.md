@@ -75,6 +75,8 @@ Then read [page 4](docs/04-frequency-scanning.md) for the full-band scan and [pa
 7. **Decoding is the host's job.** Pi 5 decodes HEVC in hardware but H.264 only in software. Pi 4 has hardware decoders for both.
 8. **mpv on a Pi desktop needs `--hwdec=drm --vo=dmabuf-wayland`.** `--hwdec=drm` alone gives a **blue window** (`mapping DRM dmabuf failed`), because mpv's default Vulkan output cannot import the Pi decoder's frames. Software decoding works but drops a quarter of the frames. With `dmabuf-wayland`: 0 drops at ~0.13 core.
 9. **The full-band scan is slow.** 60 frequencies with `-T 2` take about 25 minutes. Scan once, then give TVHeadend only the muxes you found.
+10. **TVHeadend: OK scan but no channels?** Force a rescan. The first scan can finish without reading the PMTs, and TVHeadend won't map or stream a service until it has them.
+11. **No picture anywhere? Check the lock first.** The stick can get stuck at `Sync` after long use; reloading `dvb_usb_rtl28xxu` fixes it ([page 4](docs/04-frequency-scanning.md#no-picture-check-the-lock-first)).
 
 ## Status of this repo
 
@@ -84,6 +86,7 @@ Written in December 2026 from a work in progress setup. Open items:
 - [ ] MUX-8 (VHF): the DVB-T2 scan found nothing on VHF; a DVB-T pass has not been run yet
 - [ ] 594 MHz locks but gives no services: find out what it is
 - [x] Playing a single channel over HDMI on the Pi, end to end (TVN, mpv with hardware HEVC on a Pi 4)
+- [x] TVHeadend native on the Pi 4: 5 muxes, 39 channels, HTTP stream decoded in hardware by mpv ([page 6](docs/06-tvheadend.md#tested-setup-pi-os-trixie-native-package-december-2026))
 - [ ] Kodi configuration details and remote control setup
 - [ ] Android direct-USB test (OnePlus 12 + hub)
 
