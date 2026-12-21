@@ -141,9 +141,37 @@ dvbv5-zap -a 0 -f 1 -c channels.conf TVN -p -o - | mpv --hwdec=drm --vo=dmabuf-w
 | Only half of the frequencies scanned | T and T2 entries with the same frequency in one file | Two separate files |
 | All `(0x00)`, flat "signal" value | No usable RF, or the wrong frontend | Check `dvb-fe-tool -a 0 -f 1`, use the house antenna |
 | `Sync (0x0f)`, never lock | Signal too weak/noisy for 256-QAM | Better antenna, USB extension, try another mux |
+| Channels that locked before now stop at `Sync (0x0f)`, on every mux | Tuner stuck after long use (seen after two days and many tune cycles) | Reload the driver (below) or replug the stick |
+| One mux stops at `Sync`, the others lock | Reception on that frequency (transmitter work, interference, antenna moved) | Rescan that frequency later; nothing to fix in software |
+| `dvbv5-zap ... -o - \| mpv -` opens no window | No lock, so no data: mpv waits forever at `Reading from stdin...` | Check the lock with `-m` first |
 | `/dev/dvb` missing | `rtl-sdr` blacklist file in `/etc/modprobe.d/`, or SDR mode active | Remove the blacklist, `sudo modprobe dvb_usb_rtl28xxu` |
 | Picture glitches every few seconds | Kernel bug 217808 on this stick | Known, unresolved upstream |
 | Active antenna stops working | The stick gives no 5 V antenna power | Use a powered splitter or the amplifier's own PSU |
+
+### No picture: check the lock first
+
+When a player shows nothing, look at the tuner before the player. mpv opens its window only after it gets data, which can take about 10 s even when everything works.
+
+```bash
+dvbv5-zap -a 0 -f 1 -c channels.conf "TTV" -m      # want Lock (0x1f); Ctrl+C to stop
+```
+
+If every mux shows only `Sync (0x0f)` although they locked before, stop everything that uses the tuner (TVHeadend included: `sudo systemctl stop tvheadend`) and reload the driver:
+
+```bash
+sudo modprobe -r dvb_usb_rtl28xxu && sudo modprobe dvb_usb_rtl28xxu
+```
+
+Then test each mux, using one service from each:
+
+```bash
+for f in $(awk '/FREQUENCY/{print int($3/1e6)}' channels.conf | sort -un); do
+  ch=$(awk -v f=$f '/^\[/{n=substr($0,2,length($0)-2)} /FREQUENCY/{if(int($3/1e6)==f){print n; exit}}' channels.conf)
+  timeout -s INT 12 dvbv5-zap -a 0 -f 1 -c channels.conf "$ch" -m 2>&1 | tr '\r' '\n' | grep -E 'Lock|Sync' | tail -n 1 | sed "s/^/$f MHz: /"
+done
+```
+
+Seen in December 2026: after two days of testing, all muxes stopped at `Sync`. A driver reload brought back four of the five; 490 MHz (TVN, Polsat) still stopped at `Sync` even with a fresh scan, so that one was reception.
 
 ## Alternative: blind scan
 

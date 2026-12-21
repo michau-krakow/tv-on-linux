@@ -128,6 +128,7 @@ Polish DVB-T2 uses 256-QAM, which needs a clean signal of roughly 20 dB C/N or m
 - **Kernel bug 217808:** some users see a short picture glitch (PES errors) every few seconds on this stick. Unresolved upstream. <https://bugzilla.kernel.org/show_bug.cgi?id=217808>
 - **`rtl-sdr` blacklist:** if you have installed the `rtl-sdr` package, a file in `/etc/modprobe.d/` may blacklist `dvb_usb_rtl28xxu`, and `/dev/dvb` will not appear.
 - **Raspberry Pi OS** kernels have no `dynamic_debug`, so `cxd2841er` debug messages cannot be enabled without building your own kernel.
+- **Tuner can get stuck.** After long use the Sony frontend may stop locking on muxes it locked before (`Sync (0x0f)` only). Stop the program using it, then `sudo modprobe -r dvb_usb_rtl28xxu && sudo modprobe dvb_usb_rtl28xxu`, or replug the stick. See [page 4, troubleshooting](04-frequency-scanning.md#no-picture-check-the-lock-first).
 - **TV and SDR exclusive.** Radio (SDR) mode needs the DVB driver unloaded; see [page 9](09-fm-dab-radio.md).
 
 ## Sources
