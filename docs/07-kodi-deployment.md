@@ -59,6 +59,51 @@ sudo apt install tvheadend      # native 4.3 package from the Raspberry Pi repo,
 
 To start Kodi on boot without a desktop, run it as a systemd service for a dedicated user (`kodi --standalone`), or boot to the desktop and autostart it.
 
+### Tested: Pi 4, Pi OS Trixie desktop (labwc), December 2026
+
+Kodi 21.3 and pvr.hts 21.2.6, with TVHeadend on the same Pi ([page 6](06-tvheadend.md#tested-setup-pi-os-trixie-native-package-december-2026)).
+
+1. **Install:** `sudo apt install kodi kodi-pvr-hts`.
+2. **Enable the add-on.** Add-ons installed by apt start **disabled**: *Add-ons → My add-ons → PVR clients → Tvheadend HTSP Client → Enable*. Its defaults (host `127.0.0.1`, HTSP port `9982`, no user) already match a TVHeadend whose access entry allows 127.0.0.1. With a TVHeadend user, put the name and password in the add-on's *Configure*. After a few seconds *TV* shows all **39 channels** with their LCN numbers.
+3. **Audio: start Kodi with the PulseAudio backend.** With the default PipeWire backend the audio stream never started (`ActiveAE::MakeStream - could not create stream`): there was no sound, and one Kodi thread used 100 % CPU. `kodi --audio-backend=pulseaudio` works through PipeWire's Pulse layer. To make the menu entry use it:
+
+   ```bash
+   mkdir -p ~/.local/share/applications
+   sed -E 's#^Exec=kodi(.*)$#Exec=kodi --audio-backend=pulseaudio\1#' /usr/share/applications/kodi.desktop \
+     > ~/.local/share/applications/kodi.desktop
+   ```
+
+4. **Video:** HEVC 1080p50 decodes in hardware (`CDVDVideoCodecDRMPRIME`, the kernel's `rpi-hevc-dec` is busy) at about 6 % CPU for the whole Kodi process. The `FilterOpen ... Function not implemented (-38)` line is the deinterlacer, which progressive channels don't need.
+
+**Kodi hangs when you stop live TV: CMA was full.** Twice, Kodi stayed stuck at `waiting for video thread to exit` after *Stop*, and only killing it helped (`pkill -KILL kodi.bin`). At the same time the decoder logged `Cannot allocate memory (-12)`: the Pi's 512 MB CMA pool, which the HEVC decoder allocates from, had only about 1 MB free, because **wayvnc** (the desktop VNC server, `--gpu`, with a viewer connected) held 382 MB of it. After `sudo systemctl restart wayvnc`, CmaFree went from 33 MB to 425 MB, and the retest passed:
+
+- 6 of 6 live channels across 4 muxes (TVN, Polsat, TVP1, TVN 7, Super Polsat) stopped in about 0.9 s, each with a running TVHeadend subscription.
+- Zapping 5 channels in a row without stopping worked, with no `-12` errors in the log.
+- Kodi used about 95 MB of CMA while playing (CmaFree stayed at 325–329 MB). Teletext was on (the default).
+
+Check before blaming Kodi:
+
+```bash
+grep -i cma /proc/meminfo        # CmaFree should be well above 100 MB before you play video
+```
+
+If it is low, disconnect the VNC viewer or restart wayvnc (`sudo systemctl restart wayvnc`). A connected VNC viewer with `--gpu` (set in `/usr/sbin/wayvnc-run.sh`) can take most of the pool again, so don't watch TV in Kodi while someone is connected over VNC.
+
+**HDMI-CEC works.** Kodi's libcec registers `/dev/cec0` (HDMI-0, physical address 4.0.0.0, so TV input 4) as a *Recording Device*. The Samsung answers CEC queries (`cec-ctl -d0 --to 0 --give-device-power-status`: on, vendor Samsung, name "TV"), so Anynet+ is on. Kodi's default for *When the TV is switched off* is *Suspend*, which does nothing on a Pi (the kernel offers no sleep states, `/sys/power/state` is empty), so live TV keeps playing and holds the tuner. Set it to *Stop playback* (see the [user manual](kodi-tv-user-manual.md)). Remote-key forwarding is not tested yet.
+
+Kodi on Pi OS is mainly built to run full-screen without a desktop (GBM). In a Wayland window it works as described above. For a TV-only Pi, LibreELEC or a console autostart (`kodi --standalone` with `--windowing=gbm`) avoids sharing the GPU and CMA with the desktop.
+
+### Two HDMI outputs on a Pi 4: desktop and TV at the same time
+
+The Pi 4 has two micro-HDMI ports, and the KMS driver runs both at once: up to 4K30 on each, or 4K60 on HDMI-0 alone (`hdmi_enable_4kp60=1`). Two layouts work:
+
+| Layout | How | Good for | Limits |
+|--------|-----|----------|--------|
+| **Extended desktop** | labwc spans both outputs (Screen Configuration or `wlr-randr`). Kodi runs in a window: drag it to the TV output and press `\` for full screen | Monitor for work, TV for Kodi | Kodi follows the desktop's refresh rate, so *Adjust display refresh rate* can't switch the TV to 50 Hz (50 fps channels on a 60 Hz desktop judder slightly). Both share the GPU and the CMA pool |
+| **Desktop on one port, Kodi on GBM on the other** | Not possible while a compositor owns the DRM device | – | Only one DRM master per GPU. Use VT switching instead (desktop on one VT, `kodi --windowing=gbm` on another), but then only one runs at a time |
+
+Practical choice: extended desktop, with the TV set to 1080p50 in the display settings (`wlr-randr --output HDMI-A-2 --mode 1920x1080@50`) so 50 fps channels play smoothly. Audio goes to whichever HDMI sink PipeWire uses as default; pick the TV's sink in Kodi (*Settings → System → Audio → Audio output device*) or with `wpctl set-default`. CEC works on HDMI-0 and HDMI-1, but Kodi talks to one CEC adapter. Not tested here: only one TV was connected.
+
 ## Live TV via TVHeadend: daily use
 
 | Action | Where |
