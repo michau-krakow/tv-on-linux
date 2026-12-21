@@ -73,7 +73,7 @@ Then read [page 4](docs/04-frequency-scanning.md) for the full-band scan and [pa
 5. **`dvbv5-scan` skips repeated frequencies in one file.** Scan DVB-T2 and DVB-T in two separate passes.
 6. **Antenna and placement matter most.** Indoor 0.5 m antenna: sync only, no lock. Same stick on a proper antenna cable: instant lock. Keep the stick away from the Pi on a short USB extension.
 7. **Decoding is the host's job.** Pi 5 decodes HEVC in hardware but H.264 only in software. Pi 4 has hardware decoders for both.
-8. **mpv needs `--hwdec=drm` on a Pi.** Without it a Pi 4 decodes 1080p50 HEVC in software at ~1.4 cores and drops a quarter of the frames; with it, ~0.4 core.
+8. **mpv on a Pi desktop needs `--hwdec=drm --vo=dmabuf-wayland`.** `--hwdec=drm` alone gives a **blue window** (`mapping DRM dmabuf failed`), because mpv's default Vulkan output cannot import the Pi decoder's frames. Software decoding works but drops a quarter of the frames. With `dmabuf-wayland`: 0 drops at ~0.13 core.
 9. **The full-band scan is slow.** 60 frequencies with `-T 2` take about 25 minutes. Scan once, then give TVHeadend only the muxes you found.
 
 ## Status of this repo

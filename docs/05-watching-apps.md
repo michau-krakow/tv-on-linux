@@ -22,10 +22,21 @@ Polish DVB-T2 is **HEVC (H.265) 1080p**. Old DVB-T (MUX-8 while it lasts) is **H
 
 | mpv option | Decoder | mpv CPU | Dropped frames in ~25 s | Verdict |
 |------------|---------|:-------:|:-----------------------:|---------|
-| `--hwdec=drm` | `rpi-hevc-dec` (V4L2 stateless), output `drm_prime` | ~0.4 core | 56 (~4 %) | Use this |
-| default (`--hwdec=no`) | FFmpeg software | ~1.4 cores | 323 (~25 %) | Too slow for 1080p50 |
+| `--hwdec=drm --vo=dmabuf-wayland` | `rpi-hevc-dec`, frames handed straight to the compositor | ~0.13 core | 0 | **Use this** |
+| `--hwdec=drm --gpu-api=opengl` | `rpi-hevc-dec`, imported into OpenGL | ~0.3 core | 100–400 | Works, but drops many frames |
+| `--hwdec=drm` (default `--vo=gpu`) | `rpi-hevc-dec`, mpv picks Vulkan (`waylandvk`) | – | – | **Blue window**: `mapping DRM dmabuf failed` |
+| `--hwdec=no` (mpv default) | FFmpeg software | ~1.4 cores | ~25 % of frames | Too slow for 1080p50 |
 
-mpv does **not** pick hardware decoding by default; pass `--hwdec=drm` (or put `hwdec=drm` in `~/.config/mpv/mpv.conf`). The remaining drops with `drm` are most likely the 50 fps channel shown on a 60 Hz desktop mode; a media center that switches the TV to 50 Hz (Kodi, *Adjust display refresh rate*) avoids them. During the tests the SoC reached 77–81 °C and `vcgencmd get_throttled` reported `0x80000` (soft temperature limit has been hit), so give a Pi 4 a heatsink or fan if it will run TV for hours.
+The Pi HEVC decoder outputs frames in its own tiled layout (`drm_prime[rpi4_8]`, "SAND"). mpv's Vulkan path cannot import it, so you get a blue window and `mapping DRM dmabuf failed` in the log. `--vo=dmabuf-wayland` passes the frames to the Wayland compositor (labwc on Pi OS) untouched, which is the cheapest and smoothest path. Make it the default:
+
+```bash
+mkdir -p ~/.config/mpv
+printf 'hwdec=drm\nvo=dmabuf-wayland\n' >> ~/.config/mpv/mpv.conf
+```
+
+If `dmabuf-wayland` misbehaves with a feature you need, `--hwdec=drm --gpu-api=opengl` is the fallback that still shows a picture, at the cost of dropped frames.
+
+**Known issue: green picture.** About one start in four (and sometimes in the middle of playback, probably after a reception glitch), the hardware decoder starts failing on every frame: the picture turns solid green and the log fills with `hevc: frame_post_process: Decode fail`. It does not recover by itself. Restart mpv (`q`, run the command again). In a test, switching hardware decoding off and on again also brought the picture back without a restart; mpv's `Ctrl+h` key toggles it. Software decoding did not show this in the tests. During the tests the SoC reached 77–81 °C and `vcgencmd get_throttled` reported `0x80000` (soft temperature limit has been hit), so give a Pi 4 a heatsink or fan if it will run TV for hours.
 
 On a Pi 5, check CPU load with `htop` while a channel plays. Generic builds (Flatpak, other distros) may not use the Pi's HEVC decoder. The Pi HEVC driver was still going through mainline kernel review in 2026, so use Raspberry Pi OS or LibreELEC packages.
 
