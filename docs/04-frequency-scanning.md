@@ -126,7 +126,7 @@ Real result for TVN (490 MHz, December 2026): HEVC 1920x1080 at 50 fps, E-AC3 au
 Watch it live (Pi 4, hardware HEVC):
 
 ```bash
-dvbv5-zap -a 0 -f 1 -c channels.conf TVN -p -o - | mpv --hwdec=drm -
+dvbv5-zap -a 0 -f 1 -c channels.conf TVN -p -o - | mpv --hwdec=drm --vo=dmabuf-wayland -
 ```
 
 ## Step 5: make it permanent

@@ -52,7 +52,7 @@ dvbv5-scan -a 0 -f 1 -T 2 -o mux3-stations.conf mux3.conf
 
 # 4. Watch
 dvbv5-zap -a 0 -f 1 -c mux3-stations.conf -r "TVP1" &   # use a name from mux3-stations
-mpv --hwdec=drm /dev/dvb/adapter0/dvr0          # --hwdec=drm: hardware HEVC on a Pi
+mpv --hwdec=drm --vo=dmabuf-wayland /dev/dvb/adapter0/dvr0   # Pi hardware HEVC, see page 5
 ```
 
 Then read [page 4](docs/04-frequency-scanning.md) for the full-band scan and [page 6](docs/06-tvheadend.md) to make it permanent.

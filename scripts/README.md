@@ -57,10 +57,10 @@ Reference result (house antenna, December 2026): 67 services on 474, 482, 490, 5
 cd ~/dvb
 dvbv5-zap -a 0 -f 1 -c channels.conf TVN -p -t 20 -o tvn.ts      # record 20 s
 ffprobe -hide_banner -v error -show_entries stream=codec_type,codec_name,width,height,r_frame_rate -of compact tvn.ts
-dvbv5-zap -a 0 -f 1 -c channels.conf TVN -p -o - | mpv --hwdec=drm -   # live, q to quit
+dvbv5-zap -a 0 -f 1 -c channels.conf TVN -p -o - | mpv --hwdec=drm --vo=dmabuf-wayland -   # live, q to quit
 ```
 
-Pass: `hevc` 1920x1080 at 50/1, `eac3` audio, and mpv prints `Using hardware decoding (drm)`. A few HEVC reference errors in the first second are normal.
+Pass: `hevc` 1920x1080 at 50/1, `eac3` audio, and mpv prints `Using hardware decoding (drm)` and `VO: [dmabuf-wayland]`. A few HEVC reference errors in the first second are normal.
 
 `./play.sh "TVN"` does the record + ffprobe + ffplay part in one go (ffplay decodes in software, so it is a codec check, not a smoothness test).
 

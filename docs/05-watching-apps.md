@@ -49,7 +49,7 @@ dvbv5-zap -a 0 -f 1 -c channels.conf "TVP1 HD" -p
 mpv /dev/dvb/adapter0/dvr0            # add --fs for fullscreen
 
 # or one pipe
-dvbv5-zap -a 0 -f 1 -c channels.conf "TVP1 HD" -p -o - | mpv --hwdec=drm --fs -   # --hwdec=drm: Pi hardware HEVC
+dvbv5-zap -a 0 -f 1 -c channels.conf "TVP1 HD" -p -o - | mpv --hwdec=drm --vo=dmabuf-wayland --fs -   # Pi hardware HEVC, see above
 ```
 
 Changing channel means stopping and re-running `dvbv5-zap` with another name. mpv never tunes the card itself, so this is always **two processes**: a tuner (`dvbv5-zap`) feeding a player (`mpv`). For a single self-tuning app, use VLC below.
