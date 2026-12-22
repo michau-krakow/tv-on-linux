@@ -20,8 +20,9 @@ For the Pi 4 setup: Kodi on the desktop, live TV from TVHeadend on this Pi, Sams
 | On-screen menu / channel list while watching | **OK** | Enter / hold Enter |
 | Pause (time-shift) / stop | **Pause** / **Stop** | Space / `x` |
 | Volume | **TV remote, as usual** (leave Kodi at 100 %) | – |
+| Fullscreen ↔ window (TV keeps playing, desktop reachable) | **Blue** | `\` (backslash), or middle mouse button |
 
-The remote row is what libcec maps. The TV answers CEC, but the key forwarding is **not tested yet**; Samsung TVs don't always pass CH ∧/∨ to other devices.
+The remote row is what libcec maps. Navigating Kodi with the Samsung remote works; the other keys are not all checked yet, and Samsung TVs don't always pass CH ∧/∨ to other devices.
 
 ## Turn the TV off and on
 

@@ -1,0 +1,12 @@
+<!-- Blue remote key (TV remote over CEC) and middle mouse button toggle Kodi
+     between fullscreen and a window, like the backslash key on a keyboard. -->
+<keymap>
+  <global>
+    <remote>
+      <blue>ToggleFullScreen</blue>
+    </remote>
+    <mouse>
+      <middleclick>ToggleFullScreen</middleclick>
+    </mouse>
+  </global>
+</keymap>

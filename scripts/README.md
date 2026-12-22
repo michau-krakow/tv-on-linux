@@ -13,6 +13,7 @@ All scripts use adapter 0, frontend 1 (the Sony CXD2837ER, the one that does DVB
 | [`conf2vlc.sh`](conf2vlc.sh) | Converts `channels.conf` into a VLC playlist (one self-tuning entry per service) | instant |
 | [`tvh-mux-errors.py`](tvh-mux-errors.py) | Streams one channel per mux through TVHeadend and counts tuner errors (te, cc, unc) per 60 s. Run with nothing else watching | ~6 min |
 | [`kodi-cec-watcher.py`](kodi-cec-watcher.py) | Service: Kodi follows the TV over HDMI-CEC. TV on and on the Pi's input plays the last channel, TV off stops. See [Kodi CEC watcher](#kodi-cec-watcher) | runs always |
+| [`kodi-fullscreen-toggle.xml`](kodi-fullscreen-toggle.xml) | Kodi keymap: the blue remote key and the middle mouse button toggle fullscreen and window. Copy to `~/.kodi/userdata/keymaps/` and restart Kodi | – |
 
 Requirements: `dvb-tools` (or `v4l-utils`), `ffmpeg`, `mpv`.
 
