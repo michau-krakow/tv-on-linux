@@ -1,0 +1,22 @@
+# Kodi follows the TV's power over HDMI-CEC (see kodi-cec-watcher.py).
+# Install:
+#   sudo install -m 755 scripts/kodi-cec-watcher.py /usr/local/bin/kodi-cec-watcher
+#   sudo install -m 644 scripts/kodi-cec-watcher@.service /etc/systemd/system/
+#   sudo systemctl enable --now kodi-cec-watcher@$USER
+# Logs: journalctl -u kodi-cec-watcher@$USER -f
+[Unit]
+Description=Kodi follows TV power over HDMI-CEC (user %i)
+After=network.target tvheadend.service
+
+[Service]
+User=%i
+Group=video
+# cec-ctl --monitor needs CAP_NET_ADMIN; nothing else runs as root
+AmbientCapabilities=CAP_NET_ADMIN
+CapabilityBoundingSet=CAP_NET_ADMIN
+ExecStart=/usr/local/bin/kodi-cec-watcher --device /dev/cec0 --default-channel TVN
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

@@ -91,7 +91,18 @@ If it is low, disconnect the VNC viewer or restart wayvnc (`sudo systemctl resta
 
 **HDMI-CEC works.** Kodi's libcec registers `/dev/cec0` (HDMI-0, physical address 4.0.0.0, so TV input 4) as a *Recording Device*. The Samsung answers CEC queries (`cec-ctl -d0 --to 0 --give-device-power-status`: on, vendor Samsung, name "TV"), so Anynet+ is on. Kodi's default for *When the TV is switched off* is *Suspend*, which does nothing on a Pi (the kernel offers no sleep states, `/sys/power/state` is empty), so live TV keeps playing and holds the tuner. Set it to *Stop playback* (see the [user manual](kodi-tv-user-manual.md)). Remote-key forwarding is not tested yet.
 
+By default Kodi also powers the TV on and switches its input when it starts, and puts the TV in standby when it exits. With Kodi autostarted, a Pi reboot after a power cut would then wake the TV at night. The [user manual](kodi-tv-user-manual.md#turn-the-tv-off-and-on) turns all of that off and lets [`kodi-cec-watcher`](../scripts/README.md#kodi-cec-watcher) follow the TV instead. Tested so far without the remote: with the TV in standby, Kodi starting from scratch sent no wake or input-switch command (only its name and address), and the watcher started Kodi and played TVN in 15 s.
+
 Kodi on Pi OS is mainly built to run full-screen without a desktop (GBM). In a Wayland window it works as described above. For a TV-only Pi, LibreELEC or a console autostart (`kodi --standalone` with `--windowing=gbm`) avoids sharing the GPU and CMA with the desktop.
+
+### Run the TV output at 50 Hz
+
+Polish DVB-T2 channels are 50 fps. With the desktop at 60 Hz, Kodi shows some frames longer than others, and pans and tickers judder. Kodi's *Adjust display refresh rate* setting doesn't work here: Kodi runs as a Wayland window and can't change the output mode. Set the desktop mode instead, now and in kanshi's saved profile (the one Screen Configuration writes):
+
+```bash
+wlr-randr --output HDMI-A-1 --mode 1920x1080@50.000000
+sed -i 's/mode 1920x1080@60.000/mode 1920x1080@50.000/' ~/.config/kanshi/config
+```
 
 ### Two HDMI outputs on a Pi 4: desktop and TV at the same time
 
@@ -113,6 +124,7 @@ Practical choice: extended desktop, with the TV set to 1080p50 in the display se
 | Record | Guide → programme → *Record*. Series timers also work |
 | Timeshift | Pause live TV. TVHeadend buffers it (enable timeshift in TVHeadend's config) |
 | Recordings | *TV → Recordings*, stored by TVHeadend |
+| TV-like power | [`kodi-cec-watcher`](../scripts/README.md#kodi-cec-watcher): TV on plays the last channel, TV off stops. A reboot never wakes the TV |
 
 ## Other add-ons
 

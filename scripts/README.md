@@ -11,6 +11,7 @@ All scripts use adapter 0, frontend 1 (the Sony CXD2837ER, the one that does DVB
 | [`scan-dvb-t2.sh`](scan-dvb-t2.sh) | Scans `dvb-t2.conf` and writes `channels.conf` | ~25 min |
 | [`play.sh`](play.sh) | Records 30 s of one channel from `channels.conf`, prints the codecs, plays the clip with ffplay | ~35 s |
 | [`conf2vlc.sh`](conf2vlc.sh) | Converts `channels.conf` into a VLC playlist (one self-tuning entry per service) | instant |
+| [`kodi-cec-watcher.py`](kodi-cec-watcher.py) | Service: Kodi follows the TV over HDMI-CEC. TV on and on the Pi's input plays the last channel, TV off stops. See [Kodi CEC watcher](#kodi-cec-watcher) | runs always |
 
 Requirements: `dvb-tools` (or `v4l-utils`), `ffmpeg`, `mpv`.
 
@@ -69,3 +70,24 @@ Pass: `hevc` 1920x1080 at 50/1, `eac3` audio, and mpv prints `Using hardware dec
 - `dvbv5-scan` skips a frequency it has already seen in the same file, so a DVB-T pass (for a mux still on old DVB-T) needs its own file. See [page 4](../docs/04-frequency-scanning.md#step-2-full-band-scan-in-plain-bash).
 - **No window, no picture:** check the lock first (`dvbv5-zap ... -m`, step 2). mpv opens its window only when data arrives (about 10 s). If muxes that used to lock show only `Sync (0x0f)`, reload the driver: `sudo modprobe -r dvb_usb_rtl28xxu && sudo modprobe dvb_usb_rtl28xxu`. More in [page 4](../docs/04-frequency-scanning.md#no-picture-check-the-lock-first).
 - Only one program can use the tuner at a time. Stop `dvbv5-zap`, VLC or TVHeadend before running a scan.
+
+## Kodi CEC watcher
+
+[`kodi-cec-watcher.py`](kodi-cec-watcher.py) with [`kodi-cec-watcher@.service`](kodi-cec-watcher@.service) makes Kodi behave like a TV tuner. It needs `cec-ctl` (`v4l-utils`), Kodi with JSON-RPC on TCP 9090, and Kodi's CEC settings from the [user manual](../docs/kodi-tv-user-manual.md#turn-the-tv-off-and-on).
+
+- **How it knows the TV's state:** it asks the TV for its power state every 4 s, and it listens to all CEC traffic (`cec-ctl --monitor`) for the input the TV shows (`ACTIVE_SOURCE`, `SET_STREAM_PATH`, `ROUTING_CHANGE`).
+- **What it does:** TV on and showing our physical address (4.0.0.0 here) plays the last channel, starting Kodi first if needed. TV off or another input stops playback. Only changes trigger it, so Jellyfin or menus are left alone while the TV stays on.
+- **What it never does:** send power-on or input-switch commands. A reboot leaves the TV off.
+- **Permissions:** it runs as your user. Monitor mode needs `CAP_NET_ADMIN`, which the unit grants; `/dev/cec0` needs the `video` group.
+- **Last channel:** `~/.local/state/kodi-cec-watcher/last-channel.json`. Before the first one, `--default-channel` (TVN).
+
+```bash
+sudo install -m 755 scripts/kodi-cec-watcher.py /usr/local/bin/kodi-cec-watcher
+sudo install -m 644 scripts/kodi-cec-watcher@.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now kodi-cec-watcher@$USER
+journalctl -u kodi-cec-watcher@$USER -f      # add -v to ExecStart for every CEC message
+```
+
+Kodi itself starts at login from `~/.config/autostart/kodi.desktop` (`Exec=kodi --audio-backend=pulseaudio`).
+

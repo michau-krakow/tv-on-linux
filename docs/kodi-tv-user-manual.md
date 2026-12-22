@@ -25,13 +25,17 @@ The remote row is what libcec maps. The TV answers CEC, but the key forwarding i
 
 ## Turn the TV off and on
 
-- **Off:** press power on the TV remote. The Pi stays on. Over CEC the TV tells Kodi it went to standby, and Kodi does what *When the TV is switched off* says. The default, *Suspend*, does nothing on a Pi, so the channel keeps playing and the tuner stays busy. Change it once (below) to *Stop playback*.
-- **On:** press power on the TV remote. The TV returns to the last input, so you see Kodi. Pick a channel again. Starting the last channel by itself comes in a later step.
-- **Don't use Kodi's *Power → Power off system*:** it shuts the Pi down, and because *Put devices in standby when the computer goes to standby* is on, the TV turns off with it. *Power → Exit* only closes Kodi.
+Kodi starts at login and waits, idle. The **kodi-cec-watcher** service makes it follow the TV, so the TV remote's power button is all you need:
 
-## One-time setting: stop TV when the TV is switched off
+- **On:** the TV returns to the last input. If that is the Pi (HDMI 4), the last channel starts by itself within a few seconds. If you switch to HDMI 4 later, for example from the TV's Netflix app, the channel starts then.
+- **Off, or switched to another input:** playback stops and the tuner is free. The channel is remembered.
+- **After a power cut:** the Pi boots, Kodi starts idle, and the TV stays off. Neither Kodi nor the watcher ever turns the TV on or switches its input.
+- If Kodi is not running when the TV comes on, the watcher starts it first (about 15 s).
+- **Don't use Kodi's *Power → Power off system*:** it shuts the Pi down. *Power → Exit* only closes Kodi; the watcher starts it again the next time the TV comes on.
 
-*Settings (gear) → System → Input → Peripherals → CEC Adapter → When the TV is switched off → **Stop playback***. If *Peripherals* is not shown, switch the settings level at the bottom left of the menu to *Advanced*. On the same page, *Allow remote to control Kodi* (*Enabled*) must be on.
+Kodi's CEC settings for this (*Settings → System → Input → Peripherals → CEC Adapter*, settings level *Advanced*): *Switch source to this device on startup* off, *Devices to power on during startup* None, *Devices to power off during shutdown* None, *When the TV is switched off* Stop playback, *Action when switching to another source* None (the watcher stops playback; this Samsung announces itself as the source about 9 s after power-on while still showing HDMI 4, and Kodi would stop on that). *Allow remote to control Kodi* stays on.
+
+Check the watcher: `journalctl -u kodi-cec-watcher@$USER -f` shows the TV's power and input as it sees them.
 
 ## If something goes wrong
 
@@ -40,4 +44,5 @@ The remote row is what libcec maps. The TV answers CEC, but the key forwarding i
 | Black picture, or "no signal" in Kodi | Check the tuner lock: [page 4, "No picture: check the lock first"](04-frequency-scanning.md). |
 | Kodi freezes when you stop or change channel | `pkill -KILL kodi.bin`, then check `grep CmaFree /proc/meminfo`. Below 100 MB means video memory is full, usually from a connected VNC viewer: disconnect it, or run `sudo systemctl restart wayvnc`. |
 | No sound | Kodi was started without `--audio-backend=pulseaudio`. Close it and start it from the menu. |
-| Remote does nothing | On the TV: *Settings → General → External Device Manager → Anynet+ (HDMI-CEC)* must be on. In Kodi: the CEC Adapter setting above. |
+| Remote does nothing | On the TV: *Settings → General → External Device Manager → Anynet+ (HDMI-CEC)* must be on. In Kodi: the CEC Adapter settings above. |
+| TV on, but the channel doesn't start | `journalctl -u kodi-cec-watcher@$USER -n 30`: it needs `power: on` and `active_pa: 4.0.0.0`. If the TV never announces its input, tell me; the watcher has to learn it another way. |
