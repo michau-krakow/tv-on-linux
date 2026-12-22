@@ -95,6 +95,8 @@ By default Kodi also powers the TV on and switches its input when it starts, and
 
 Kodi on Pi OS is mainly built to run full-screen without a desktop (GBM). In a Wayland window it works as described above. For a TV-only Pi, LibreELEC or a console autostart (`kodi --standalone` with `--windowing=gbm`) avoids sharing the GPU and CMA with the desktop.
 
+**Video loops or wobble on live TV** came from TVHeadend polling the tuner every second, which loses packets on this stick. Set the tuner's *Status period* to 10000 ms ([page 6](06-tvheadend.md#set-the-tuners-status-period-to-10-s)). How it was found, with the playback modes compared, is on the same page.
+
 ### Run the TV output at 50 Hz
 
 Polish DVB-T2 channels are 50 fps. With the desktop at 60 Hz, Kodi shows some frames longer than others, and pans and tickers judder. Kodi's *Adjust display refresh rate* setting doesn't work here: Kodi runs as a Wayland window and can't change the output mode. Set the desktop mode instead, now and in kanshi's saved profile (the one Screen Configuration writes):

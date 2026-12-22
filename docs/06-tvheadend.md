@@ -130,6 +130,53 @@ curl -s "$T/idnode/save" --data-urlencode "node=[{\"uuid\":\"<sony-dvbt-uuid>\",
 curl -s "$T/mpegts/mux/grid" | python3 -m json.tool | grep -E '"(name|scan_result|num_svc)"'   # scan_result 1 = OK
 ```
 
+### Set the tuner's status period to 10 s
+
+**Do this on the Astrometa stick, right after enabling the frontend.** TVHeadend reads the tuner's signal statistics every *Status period* (default 1000 ms). On this stick that polling costs TS packets. Each lost packet on the video makes the Pi 4's hardware decoder fail until the next IDR frame, up to 12 s on TVN, so Kodi shows short video loops while the sound plays on.
+
+Web UI: **Configuration → DVB Inputs → TV adapters → Sony CXD2837ER : DVB-T #1 → Status period = 10000**. API:
+
+```bash
+curl -s http://127.0.0.1:9981/api/idnode/save --data-urlencode 'node={"uuid":"<sony-dvbt-uuid>","status_period":10000}'
+```
+
+The cost: SNR and signal on **Status → Stream** update every 10 s instead of every second.
+
+| TVN through TVHeadend | Damaged packets (te) | Gaps in the channel (cc) | What you see in Kodi |
+|---|---|---|---|
+| Status period 1000 ms | ~13/min on the mux | ~2/min | Loops every 1–2 min, sometimes wobble for seconds |
+| Status period 10000 ms | 0 in 22 min | ~0.6/min (14 in 22 min) | Stable; now and then a single-frame blink |
+| `dvbv5-zap`, TVHeadend stopped | none | 0 in 5½ min | Clean |
+
+#### How it was found (December 2026)
+
+It looked like reception for a long time, so this is the short version, to save the detour next time.
+
+1. **Kodi's log** tied each loop to TVHeadend's `Continuity counter error` on the video PID, followed by `[hevc] Could not find ref with POC …` and `frame_post_process: Decode fail`.
+2. **All muxes lost 10–20 packets a minute** at 22–27 dB SNR (`scripts/tvh-mux-errors.py`). That pointed at the antenna, but moving the stick away from the Pi changed nothing, and the other receivers on the same splitter, including a set-top box that used this cable for years, were fine.
+3. **Hardware against software decoding, frame by frame** (`-f framemd5`) on a recording: after a gap the hardware outputs a stale picture 14–22 frames old, and stays wrong until the next IDR frame (TVN: CRA every 0.48 s, but IDR only every 0.04–12 s). Software recovers at the next CRA. Larger decoder buffers (`--hwdec-extra-frames=32`) and FFmpeg's error flags changed nothing.
+4. **Four playback paths on TVN** settled it:
+
+   | Mode | Path | How it played |
+   |---|---|---|
+   | 1 | TVHeadend → mpv, hardware decoding | Worst: loops and wobble lasting seconds to a minute |
+   | 2 | TVHeadend → mpv, software decoding with the loop filter off | No loops, but "poor signal" smears at each gap, a blockier picture, and video drifting 20 s behind the sound as the Pi throttled at 84 °C |
+   | 3 | TVHeadend → ffplay, software decoding | Unwatchable: no video, sound hiccups |
+   | 4 | `dvbv5-zap` → mpv, hardware decoding | **Smoothest:** no packet loss, no decode failure, sound in sync |
+
+   Modes 1 and 4 share the tuner, antenna and decoder, so TVHeadend was the difference. `dvbv5-zap` stops reading the tuner's statistics once it streams; TVHeadend reads them every second.
+5. **Status period 10000 ms** fixed it (table above).
+
+Lessons:
+- **Compare against the direct path first.** Problems through TVHeadend: stop it, run `dvbv5-zap … -o - | mpv --hwdec=drm --vo=dmabuf-wayland -`, and see if they stay.
+- **Software decoding is no way out on a Pi 4:** 1080p50 HEVC decodes at 0.46x real time.
+- **The kernel's `rpi-hevc-dec … Missing DPB AUX ent` messages are no gauge:** Kodi logs about 250 a minute even when the picture is clean.
+- **Test one player at a time:** a second hardware decode while Kodi plays shares the decoder and stutters by itself.
+
+Open points:
+- The remaining gaps (~0.6/min, no damaged packets) may go with a longer status period or *Force old status*; not tested.
+- The hardware decoder recovering only at IDR frames looks like a weakness in the Pi's HEVC path, in FFmpeg or the kernel driver.
+
 ### Trap: services found, but "Map services" creates no channels
 
 After the first automatic scan every mux said *OK* with the right number of services, yet the mapper ignored almost all of them, and streaming one failed with `No input source available` / `No service enabled`. Cause: TVHeadend only uses a service after it has read that service's **PMT** (its list of audio/video streams), and the first scan had finished without the PMTs. Fix: **Muxes → select all → Force scan** (API: `idnode/save` with `"scan_state":1` on each mux), wait for the scan to finish, then map again. After the second scan the mapper made **39 channels** (numbered by the broadcasters' LCN). With debug logging (Configuration → Debugging, trace `tbl-base`) the PMTs show up as `pmt: Service "…/TVN" PMT … updated`.
@@ -152,7 +199,7 @@ mpv --hwdec=drm --vo=dmabuf-wayland "http://127.0.0.1:9981/stream/channelname/TV
 
 # 3. Signal and errors while it plays
 curl -s http://127.0.0.1:9981/api/status/inputs | python3 -m json.tool | grep -E '"(stream|snr|unc|cc)"'
-#    snr is in 1/1000 dB; unc and cc should stay 0
+#    snr is in 1/1000 dB; unc should stay 0, cc near 0 (at status period 10000 ms, see above)
 ```
 
 Measured: TVN at SNR 22.3 dB, 0 uncorrected blocks, 0 continuity errors. mpv got its first frame after 0.8 s (piping from `dvbv5-zap` took about 10 s) and dropped 6 frames in 25 s, all at startup.
@@ -169,7 +216,7 @@ sudo modprobe -r dvb_usb_rtl28xxu && sudo modprobe dvb_usb_rtl28xxu
 sudo systemctl start tvheadend
 ```
 
-More in [page 4, troubleshooting](04-frequency-scanning.md#no-picture-check-the-lock-first). A mux with *scan result FAIL* while the others are fine is usually reception on that frequency; 490 MHz failed in the morning and scanned OK an hour later.
+More in [page 4, troubleshooting](04-frequency-scanning.md#no-picture-check-the-lock-first). Video loops or glitches while the lock is fine: check the [status period](#set-the-tuners-status-period-to-10-s) first. A mux with *scan result FAIL* while the others are fine is usually reception on that frequency; 490 MHz failed in the morning and scanned OK an hour later.
 
 ## Watching
 

@@ -11,6 +11,7 @@ All scripts use adapter 0, frontend 1 (the Sony CXD2837ER, the one that does DVB
 | [`scan-dvb-t2.sh`](scan-dvb-t2.sh) | Scans `dvb-t2.conf` and writes `channels.conf` | ~25 min |
 | [`play.sh`](play.sh) | Records 30 s of one channel from `channels.conf`, prints the codecs, plays the clip with ffplay | ~35 s |
 | [`conf2vlc.sh`](conf2vlc.sh) | Converts `channels.conf` into a VLC playlist (one self-tuning entry per service) | instant |
+| [`tvh-mux-errors.py`](tvh-mux-errors.py) | Streams one channel per mux through TVHeadend and counts tuner errors (te, cc, unc) per 60 s. Run with nothing else watching | ~6 min |
 | [`kodi-cec-watcher.py`](kodi-cec-watcher.py) | Service: Kodi follows the TV over HDMI-CEC. TV on and on the Pi's input plays the last channel, TV off stops. See [Kodi CEC watcher](#kodi-cec-watcher) | runs always |
 
 Requirements: `dvb-tools` (or `v4l-utils`), `ffmpeg`, `mpv`.
