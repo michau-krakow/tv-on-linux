@@ -32,7 +32,9 @@ Without a backend, a desktop app (VLC, mpv, Kaffeine) opens `/dev/dvb` itself, a
 | 8 | [Android considerations](docs/08-android.md) | Direct USB tuner on a phone (AndroidDvbDriver), Android as a network client, hubs, power, HEVC |
 | 9 | [FM and DAB+ radio](docs/09-fm-dab-radio.md) | Using the same stick as an RTL-SDR for FM and DAB+ |
 
-[`scripts/`](scripts/) holds small helper scripts used during testing: a quick stick check, the full-band scan file builder, the scan, and playback. See [scripts/README.md](scripts/README.md) for the test procedure. Every page also gives the plain bash commands, so the scripts are optional.
+[`scripts/`](scripts/) holds helper scripts: a quick stick check, the full-band scan file builder, the scan, playback, a TVHeadend error counter, the Kodi CEC watcher service and a Kodi keymap. See [scripts/README.md](scripts/README.md) for the test procedure. The docs pages also give the plain bash commands, so the test scripts are optional.
+
+The one-page [Kodi TV user manual](docs/kodi-tv-user-manual.md) covers daily use of the Pi 4 setup.
 
 ## Quick start
 
@@ -71,12 +73,14 @@ Then read [page 4](docs/04-frequency-scanning.md) for the full-band scan and [pa
 3. **Ignore the "Signal dBm" number** that `cxd2841er` reports. It even jumps to 150 dBm with the antenna unplugged. Read the status bits instead: `0x1f` is LOCK, `0x0f` is sync without lock.
 4. **No lock means no channels file.** `dvbv5-scan` writes nothing when no service is found, which looks like a bug but isn't.
 5. **`dvbv5-scan` skips repeated frequencies in one file.** Scan DVB-T2 and DVB-T in two separate passes.
-6. **Antenna and placement matter most.** Indoor 0.5 m antenna: sync only, no lock. Same stick on a proper antenna cable: instant lock. Keep the stick away from the Pi on a short USB extension.
+6. **Antenna and placement matter most.** Indoor 0.5 m antenna: sync only, no lock. Same stick on a proper antenna cable: instant lock.
 7. **Decoding is the host's job.** Pi 5 decodes HEVC in hardware but H.264 only in software. Pi 4 has hardware decoders for both.
 8. **mpv on a Pi desktop needs `--hwdec=drm --vo=dmabuf-wayland`.** `--hwdec=drm` alone gives a **blue window** (`mapping DRM dmabuf failed`), because mpv's default Vulkan output cannot import the Pi decoder's frames. Software decoding works but drops a quarter of the frames. With `dmabuf-wayland`: 0 drops at ~0.13 core.
 9. **The full-band scan is slow.** 60 frequencies with `-T 2` take about 25 minutes. Scan once, then give TVHeadend only the muxes you found.
 10. **TVHeadend: OK scan but no channels?** Force a rescan. The first scan can finish without reading the PMTs, and TVHeadend won't map or stream a service until it has them.
 11. **No picture anywhere? Check the lock first.** The stick can get stuck at `Sync` after long use; reloading `dvb_usb_rtl28xxu` fixes it ([page 4](docs/04-frequency-scanning.md#no-picture-check-the-lock-first)).
+12. **Video loops through TVHeadend? Raise the tuner's status period.** Polling the stick's statistics every second (the default) loses packets, and the Pi 4's hardware decoder then repeats old frames until the next IDR frame. 30 s fixed it ([page 6](docs/06-tvheadend.md#raise-the-tuners-status-period)). Before blaming the antenna, compare with `dvbv5-zap … | mpv`, TVHeadend stopped.
+13. **Kodi on a Pi OS desktop:** start it with `--audio-backend=pulseaudio`, keep VNC viewers off while it plays (they fill the CMA pool), and set the desktop to 50 Hz yourself ([page 7](docs/07-kodi-deployment.md)).
 
 ## Status of this repo
 
@@ -87,7 +91,9 @@ Written in December 2026 from a work in progress setup. Open items:
 - [ ] 594 MHz locks but gives no services: find out what it is
 - [x] Playing a single channel over HDMI on the Pi, end to end (TVN, mpv with hardware HEVC on a Pi 4)
 - [x] TVHeadend native on the Pi 4: 5 muxes, 39 channels, HTTP stream decoded in hardware by mpv ([page 6](docs/06-tvheadend.md#tested-setup-pi-os-trixie-native-package-december-2026))
-- [ ] Kodi configuration details and remote control setup
+- [x] Kodi on the Pi 4 desktop with TVHeadend, CEC remote navigation, and Kodi following the TV's power and input ([page 7](docs/07-kodi-deployment.md), [user manual](docs/kodi-tv-user-manual.md))
+- [x] Video loops through TVHeadend found and fixed ([page 6](docs/06-tvheadend.md#raise-the-tuners-status-period))
+- [ ] About one packet gap every 2 minutes remains through TVHeadend
 - [ ] Android direct-USB test (OnePlus 12 + hub)
 
 ## License

@@ -16,7 +16,7 @@ NAS ─SMB/NFS─► Kodi (films, series, music) and TVHeadend (recordings)
 
 | Component | Where | Why |
 |-----------|-------|-----|
-| USB tuner | Pi, on a short USB 2 extension | Keeps it away from the Pi's RF noise |
+| USB tuner | Pi, a USB 2 port or a short extension | An extension made no difference here; TVHeadend's status period did ([page 6](06-tvheadend.md#raise-the-tuners-status-period)) |
 | TVHeadend | Same Pi (simplest) or a server | Owns the tuner, EPG, recordings |
 | Kodi | Pi on the TV's HDMI | Front-end, decodes HEVC, CEC remote |
 | Recordings / media | USB SSD or NAS | SD cards wear out |
@@ -43,10 +43,10 @@ Use the Raspberry Pi repo's Kodi on Pi OS, not Flatpak, so HEVC hardware decodin
    - *Settings → PVR & Live TV → Guide:* days to display.
    - *Settings → PVR & Live TV → Playback:* *Start playback minimised* off, *Switch channel immediately when using numeric keys* on.
 6. **Picture:**
-   - *Settings → Player → Videos → Adjust display refresh rate:* **On start/stop**.
+   - *Settings → Player → Videos → Adjust display refresh rate:* **On start/stop**. This works when Kodi owns the display (LibreELEC, GBM). Under a Wayland desktop it does nothing; see [Run the TV output at 50 Hz](#run-the-tv-output-at-50-hz).
    - *Settings → System → Display → Whitelist:* include **1080p50**, leave out 1080p25/30. With rate doubling, interlaced channels are deinterlaced to 50p with BWDIF at low CPU cost.
    - *Settings → Player → Videos → Allow hardware acceleration with DRM PRIME:* on (default on LibreELEC).
-7. **CEC remote:** turn on CEC in the TV (Anynet+, SimpLink, Bravia Sync, EasyLink, Viera Link…). In Kodi: *Settings → System → Input → Peripherals → CEC Adapter*. Set *Devices to power on at startup* (TV), *Switch source to this device on startup* and the power-off behaviour. LE13 changed some remote key mappings; check them after an upgrade.
+7. **CEC remote:** turn on CEC in the TV (Anynet+, SimpLink, Bravia Sync, EasyLink, Viera Link…). In Kodi: *Settings → System → Input → Peripherals → CEC Adapter*. The defaults power the TV on and switch its input when Kodi starts, so a reboot after a power cut wakes the TV, even at night. To avoid that, use the settings in the [user manual](kodi-tv-user-manual.md#turn-the-tv-off-and-on). LE13 changed some remote key mappings; check them after an upgrade.
 
 ## Install: Raspberry Pi OS route
 
@@ -89,13 +89,13 @@ grep -i cma /proc/meminfo        # CmaFree should be well above 100 MB before yo
 
 If it is low, disconnect the VNC viewer or restart wayvnc (`sudo systemctl restart wayvnc`). A connected VNC viewer with `--gpu` (set in `/usr/sbin/wayvnc-run.sh`) can take most of the pool again, so don't watch TV in Kodi while someone is connected over VNC.
 
-**HDMI-CEC works.** Kodi's libcec registers `/dev/cec0` (HDMI-0, physical address 4.0.0.0, so TV input 4) as a *Recording Device*. The Samsung answers CEC queries (`cec-ctl -d0 --to 0 --give-device-power-status`: on, vendor Samsung, name "TV"), so Anynet+ is on. Kodi's default for *When the TV is switched off* is *Suspend*, which does nothing on a Pi (the kernel offers no sleep states, `/sys/power/state` is empty), so live TV keeps playing and holds the tuner. Set it to *Stop playback* (see the [user manual](kodi-tv-user-manual.md)). Remote-key forwarding is not tested yet.
+**HDMI-CEC works.** Kodi's libcec registers `/dev/cec0` (HDMI-0, physical address 4.0.0.0, so TV input 4) as a *Recording Device*. The Samsung answers CEC queries (`cec-ctl -d0 --to 0 --give-device-power-status`: on, vendor Samsung, name "TV"), so Anynet+ is on. Kodi's default for *When the TV is switched off* is *Suspend*, which does nothing on a Pi (the kernel offers no sleep states, `/sys/power/state` is empty), so live TV keeps playing and holds the tuner. Set it to *Stop playback* (see the [user manual](kodi-tv-user-manual.md)). Navigating Kodi with the Samsung remote works.
 
-By default Kodi also powers the TV on and switches its input when it starts, and puts the TV in standby when it exits. With Kodi autostarted, a Pi reboot after a power cut would then wake the TV at night. The [user manual](kodi-tv-user-manual.md#turn-the-tv-off-and-on) turns all of that off and lets [`kodi-cec-watcher`](../scripts/README.md#kodi-cec-watcher) follow the TV instead. Tested so far without the remote: with the TV in standby, Kodi starting from scratch sent no wake or input-switch command (only its name and address), and the watcher started Kodi and played TVN in 15 s.
+By default Kodi also powers the TV on and switches its input when it starts, and puts the TV in standby when it exits. With Kodi autostarted, a Pi reboot after a power cut would then wake the TV at night. The [user manual](kodi-tv-user-manual.md#turn-the-tv-off-and-on) turns all of that off and lets [`kodi-cec-watcher`](../scripts/README.md#kodi-cec-watcher) follow the TV instead. Tested with the TV remote: TV on with HDMI 4 starts the last channel, and TV off stops it. With the TV in standby, Kodi starting from scratch sends no wake or input-switch command.
 
 Kodi on Pi OS is mainly built to run full-screen without a desktop (GBM). In a Wayland window it works as described above. For a TV-only Pi, LibreELEC or a console autostart (`kodi --standalone` with `--windowing=gbm`) avoids sharing the GPU and CMA with the desktop.
 
-**Video loops or wobble on live TV** came from TVHeadend polling the tuner every second, which loses packets on this stick. Set the tuner's *Status period* to 10000 ms ([page 6](06-tvheadend.md#set-the-tuners-status-period-to-10-s)). How it was found, with the playback modes compared, is on the same page.
+**Video loops or wobble on live TV** came from TVHeadend polling the tuner every second, which loses packets on this stick. Set the tuner's *Status period* to 30000 ms ([page 6](06-tvheadend.md#raise-the-tuners-status-period)). How it was found, with the playback modes compared, is on the same page.
 
 ### Run the TV output at 50 Hz
 
@@ -112,10 +112,10 @@ The Pi 4 has two micro-HDMI ports, and the KMS driver runs both at once: up to 4
 
 | Layout | How | Good for | Limits |
 |--------|-----|----------|--------|
-| **Extended desktop** | labwc spans both outputs (Screen Configuration or `wlr-randr`). Kodi runs in a window: drag it to the TV output and press `\` for full screen | Monitor for work, TV for Kodi | Kodi follows the desktop's refresh rate, so *Adjust display refresh rate* can't switch the TV to 50 Hz (50 fps channels on a 60 Hz desktop judder slightly). Both share the GPU and the CMA pool |
+| **Extended desktop** | labwc spans both outputs (Screen Configuration or `wlr-randr`). Kodi runs in a window: drag it to the TV output and toggle full screen (`\`, or the [blue-key keymap](../scripts/README.md)) | Monitor for work, TV for Kodi | Kodi follows the desktop's refresh rate, so *Adjust display refresh rate* can't switch the TV to 50 Hz (50 fps channels on a 60 Hz desktop judder slightly). Both share the GPU and the CMA pool |
 | **Desktop on one port, Kodi on GBM on the other** | Not possible while a compositor owns the DRM device | – | Only one DRM master per GPU. Use VT switching instead (desktop on one VT, `kodi --windowing=gbm` on another), but then only one runs at a time |
 
-Practical choice: extended desktop, with the TV set to 1080p50 in the display settings (`wlr-randr --output HDMI-A-2 --mode 1920x1080@50`) so 50 fps channels play smoothly. Audio goes to whichever HDMI sink PipeWire uses as default; pick the TV's sink in Kodi (*Settings → System → Audio → Audio output device*) or with `wpctl set-default`. CEC works on HDMI-0 and HDMI-1, but Kodi talks to one CEC adapter. Not tested here: only one TV was connected.
+Practical choice: extended desktop, with the TV's output set to 1080p50 as in [Run the TV output at 50 Hz](#run-the-tv-output-at-50-hz) (use the TV's output name). Audio goes to whichever HDMI sink PipeWire uses as default; pick the TV's sink in Kodi (*Settings → System → Audio → Audio output device*) or with `wpctl set-default`. CEC works on HDMI-0 and HDMI-1, but Kodi talks to one CEC adapter. Not tested here: only one TV was connected.
 
 ## Live TV via TVHeadend: daily use
 

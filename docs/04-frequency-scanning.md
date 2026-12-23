@@ -102,12 +102,12 @@ Full-band DVB-T2 scan, 60 frequencies: **67 services on 5 muxes**, C/N 22–28 d
 
 | Frequency | UHF ch | Mux | TV | Radio | Examples |
 |-----------|:------:|-----|:--:|:-----:|----------|
-| 474 MHz | 22 | MUX-1 *(TV + radio)* | 12 | 18 | Polsat News, TVN 24, TVN Turbo, Eurosport 1/2, Eleven Sports 1/2; RMF FM, Radio ZET, TOK FM |
-| 482 MHz | 23 | MUX-3 (TVP) | 13 | – | TVP1, TVP2, TVP3 (regional), TVP Info, TVP Sport, TVP Kultura |
-| 490 MHz | 24 | MUX-2 (commercial) | 8 | – | Polsat, **TVN**, TV4, TV Puls, TVN 7, Puls 2, TV6, Super Polsat |
-| 506 MHz | 26 | MUX-6 (TVP) | 8 | – | TVP Polonia, TVP Dokument, TVP Rozrywka, TVP Nauka, Belsat |
+| 474 MHz | 21 | MUX-1 *(TV + radio)* | 12 | 18 | Polsat News, TVN 24, TVN Turbo, Eurosport 1/2, Eleven Sports 1/2; RMF FM, Radio ZET, TOK FM |
+| 482 MHz | 22 | MUX-3 (TVP) | 13 | – | TVP1, TVP2, TVP3 (regional), TVP Info, TVP Sport, TVP Kultura |
+| 490 MHz | 23 | MUX-2 (commercial) | 8 | – | Polsat, **TVN**, TV4, TV Puls, TVN 7, Puls 2, TV6, Super Polsat |
+| 506 MHz | 25 | MUX-6 (TVP) | 8 | – | TVP Polonia, TVP Dokument, TVP Rozrywka, TVP Nauka, Belsat |
 | 650 MHz | 43 | local / MUX-4 | 8 | – | Eska TV, TTV, Polo TV, Antena HD, TV Trwam, Stopklatka, Fokus TV, Wydarzenia 24 |
-| 594 MHz | 35 | ? | – | – | Locks (C/N 24.9 dB) but the scan saves no services. Not investigated yet |
+| 594 MHz | 36 | ? | – | – | Locks (C/N 24.9 dB) but the scan saves no services. Not investigated yet |
 
 The mux names in the table are a best guess from the channel line-ups; check them in the gov.pl finder for your transmitter. The scan reports frequencies with a small offset (e.g. `490024862`), which is the tuner's measured centre and is fine to keep.
 
@@ -140,12 +140,13 @@ dvbv5-zap -a 0 -f 1 -c channels.conf TVN -p -o - | mpv --hwdec=drm --vo=dmabuf-w
 | No `channels.conf` written | Nothing locked | Step 1 first |
 | Only half of the frequencies scanned | T and T2 entries with the same frequency in one file | Two separate files |
 | All `(0x00)`, flat "signal" value | No usable RF, or the wrong frontend | Check `dvb-fe-tool -a 0 -f 1`, use the house antenna |
-| `Sync (0x0f)`, never lock | Signal too weak/noisy for 256-QAM | Better antenna, USB extension, try another mux |
+| `Sync (0x0f)`, never lock | Signal too weak/noisy for 256-QAM | Better antenna or placement, try another mux |
 | Channels that locked before now stop at `Sync (0x0f)`, on every mux | Tuner stuck after long use (seen after two days and many tune cycles) | Reload the driver (below) or replug the stick |
 | One mux stops at `Sync`, the others lock | Reception on that frequency (transmitter work, interference, antenna moved) | Rescan that frequency later; nothing to fix in software |
 | `dvbv5-zap ... -o - \| mpv -` opens no window | No lock, so no data: mpv waits forever at `Reading from stdin...` | Check the lock with `-m` first |
 | `/dev/dvb` missing | `rtl-sdr` blacklist file in `/etc/modprobe.d/`, or SDR mode active | Remove the blacklist, `sudo modprobe dvb_usb_rtl28xxu` |
-| Picture glitches every few seconds | Kernel bug 217808 on this stick | Known, unresolved upstream |
+| Picture glitches or loops through TVHeadend | TVHeadend polling the tuner every second loses packets | Raise the *Status period* ([page 6](06-tvheadend.md#raise-the-tuners-status-period)) |
+| Picture glitches every few seconds, without TVHeadend | Kernel bug 217808 on this stick | Known, unresolved upstream |
 | Active antenna stops working | The stick gives no 5 V antenna power | Use a powered splitter or the amplifier's own PSU |
 
 ### No picture: check the lock first

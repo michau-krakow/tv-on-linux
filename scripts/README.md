@@ -70,7 +70,7 @@ Pass: `hevc` 1920x1080 at 50/1, `eac3` audio, and mpv prints `Using hardware dec
 ## Notes
 
 - `dvbv5-scan` skips a frequency it has already seen in the same file, so a DVB-T pass (for a mux still on old DVB-T) needs its own file. See [page 4](../docs/04-frequency-scanning.md#step-2-full-band-scan-in-plain-bash).
-- **No window, no picture:** check the lock first (`dvbv5-zap ... -m`, step 2). mpv opens its window only when data arrives (about 10 s). If muxes that used to lock show only `Sync (0x0f)`, reload the driver: `sudo modprobe -r dvb_usb_rtl28xxu && sudo modprobe dvb_usb_rtl28xxu`. More in [page 4](../docs/04-frequency-scanning.md#no-picture-check-the-lock-first).
+- **No window, no picture:** check the lock first (`dvbv5-zap ... -m`, step 2). mpv opens its window only when data arrives (about 10 s). Muxes that used to lock show only `Sync (0x0f)`: [page 4](../docs/04-frequency-scanning.md#no-picture-check-the-lock-first).
 - Only one program can use the tuner at a time. Stop `dvbv5-zap`, VLC or TVHeadend before running a scan.
 
 ## Kodi CEC watcher

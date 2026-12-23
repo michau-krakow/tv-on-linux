@@ -120,15 +120,16 @@ Some kernels may number the frontends the other way round. Check with `dvb-fe-to
 Polish DVB-T2 uses 256-QAM, which needs a clean signal of roughly 20 dB C/N or more. Tips:
 
 - Use the house antenna on coax. If it has an amplifier, the stick cannot power it.
-- Keep the stick away from the Pi board and USB 3 ports. Use a short USB 2 extension.
+- A short USB 2 extension away from the Pi and its USB 3 ports is a common tip. Here it made no difference to packet loss.
 - Indoors, hold the antenna vertical, at a window facing the transmitter.
 
 ## Known issues
 
 - **Kernel bug 217808:** some users see a short picture glitch (PES errors) every few seconds on this stick. Unresolved upstream. <https://bugzilla.kernel.org/show_bug.cgi?id=217808>
+- **Packet loss from status polling.** Reading the tuner's statistics while it streams loses TS packets. TVHeadend does it every second by default; raise its *Status period* ([page 6](06-tvheadend.md#raise-the-tuners-status-period)). It may be the same thing as bug 217808, but that is not proven.
 - **`rtl-sdr` blacklist:** if you have installed the `rtl-sdr` package, a file in `/etc/modprobe.d/` may blacklist `dvb_usb_rtl28xxu`, and `/dev/dvb` will not appear.
 - **Raspberry Pi OS** kernels have no `dynamic_debug`, so `cxd2841er` debug messages cannot be enabled without building your own kernel.
-- **Tuner can get stuck.** After long use the Sony frontend may stop locking on muxes it locked before (`Sync (0x0f)` only). Stop the program using it, then `sudo modprobe -r dvb_usb_rtl28xxu && sudo modprobe dvb_usb_rtl28xxu`, or replug the stick. See [page 4, troubleshooting](04-frequency-scanning.md#no-picture-check-the-lock-first).
+- **Tuner can get stuck.** After long use the Sony frontend may stop locking on muxes it locked before (`Sync (0x0f)` only). Reload the driver or replug the stick: [page 4, troubleshooting](04-frequency-scanning.md#no-picture-check-the-lock-first).
 - **TV and SDR exclusive.** Radio (SDR) mode needs the DVB driver unloaded; see [page 9](09-fm-dab-radio.md).
 
 ## Sources

@@ -4,10 +4,9 @@ For the Pi 4 setup: Kodi on the desktop, live TV from TVHeadend on this Pi, Sams
 
 ## Start watching
 
-1. Turn the TV on with its remote and pick the Pi's input (**HDMI 4**). When Kodi starts it asks the TV over HDMI-CEC to switch to it, so this step is often automatic.
-2. Start **Kodi** from the desktop menu (*Sound & Video → Kodi*). The menu entry starts it with `--audio-backend=pulseaudio`, which the sound needs. From a terminal: `kodi --audio-backend=pulseaudio`.
-3. Open **TV → Channels**, pick a channel, press **OK**. The picture appears in about a second.
-4. Press `\` (keyboard) to switch between full screen and a window.
+1. Turn the TV on with its remote. If it shows the Pi's input (**HDMI 4**), the last channel starts by itself; otherwise switch to HDMI 4. See [Turn the TV off and on](#turn-the-tv-off-and-on).
+2. To change channel: **TV → Channels**, pick one, press **OK**. The picture appears in about a second.
+3. If Kodi isn't running (for example after you closed it), the watcher starts it when the TV comes on. By hand: desktop menu *Sound & Video → Kodi*, or `kodi --audio-backend=pulseaudio` in a terminal. The sound needs that option, and the menu entry has it.
 
 ## Buttons
 
@@ -46,4 +45,5 @@ Check the watcher: `journalctl -u kodi-cec-watcher@$USER -f` shows the TV's powe
 | Kodi freezes when you stop or change channel | `pkill -KILL kodi.bin`, then check `grep CmaFree /proc/meminfo`. Below 100 MB means video memory is full, usually from a connected VNC viewer: disconnect it, or run `sudo systemctl restart wayvnc`. |
 | No sound | Kodi was started without `--audio-backend=pulseaudio`. Close it and start it from the menu. |
 | Remote does nothing | On the TV: *Settings → General → External Device Manager → Anynet+ (HDMI-CEC)* must be on. In Kodi: the CEC Adapter settings above. |
-| TV on, but the channel doesn't start | `journalctl -u kodi-cec-watcher@$USER -n 30`: it needs `power: on` and `active_pa: 4.0.0.0`. If the TV never announces its input, tell me; the watcher has to learn it another way. |
+| TV on, but the channel doesn't start | `journalctl -u kodi-cec-watcher@$USER -n 30`: it needs `power: on` and `active_pa: 4.0.0.0`. After the watcher restarts, it learns the input only when the TV announces it: switch the TV to another input and back to HDMI 4. |
+| Video loops a moment while the sound plays on | TVHeadend's tuner *Status period* must be raised: [page 6](06-tvheadend.md#raise-the-tuners-status-period). |
