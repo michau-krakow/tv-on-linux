@@ -64,7 +64,7 @@ Open `http://<host>:9981`. The setup wizard works, but these are the steps that 
 2. **Configuration → DVB Inputs → TV adapters:**
    - Enable **Sony CXD2837ER DVB-T/T2/C** (frontend1).
    - **Disable Realtek RTL2832 (DVB-T)** (frontend0). Both share one tuner; if both are enabled, TVHeadend may pick the wrong one.
-   - On the Sony frontend set **Status period** to **30000** ms (default 1000). On this stick the default polling loses packets and makes Kodi loop video; see [below](#raise-the-tuners-status-period).
+   - On the Sony frontend set **Status period** to **60000** ms (default 1000). On this stick the default polling loses packets and makes Kodi loop video; see [below](#raise-the-tuners-status-period).
    - Assign the enabled frontend to a network (next step).
 3. **Configuration → DVB Inputs → Networks → Add → DVB-T Network:**
    - Name, for example `DVB-T PL`.
@@ -133,15 +133,15 @@ curl -s "$T/mpegts/mux/grid" | python3 -m json.tool | grep -E '"(name|scan_resul
 
 ### Raise the tuner's status period
 
-**Do this on the Astrometa stick, right after enabling the frontend.** TVHeadend reads the tuner's signal statistics every *Status period* (default 1000 ms). On this stick that polling costs TS packets. Each lost packet on the video makes the Pi 4's hardware decoder fail until the next IDR frame, up to 12 s on TVN, so Kodi shows short video loops while the sound plays on. Use 30000 ms.
+**Do this on the Astrometa stick, right after enabling the frontend.** TVHeadend reads the tuner's signal statistics every *Status period* (default 1000 ms). On this stick that polling costs TS packets. Each lost packet on the video makes the Pi 4's hardware decoder fail until the next IDR frame, up to 12 s on TVN, so Kodi shows short video loops while the sound plays on. Use 60000 ms.
 
-Web UI: **Configuration → DVB Inputs → TV adapters → Sony CXD2837ER : DVB-T #1 → Status period = 30000**. API:
+Web UI: **Configuration → DVB Inputs → TV adapters → Sony CXD2837ER : DVB-T #1 → Status period = 60000**. API:
 
 ```bash
-curl -s http://127.0.0.1:9981/api/idnode/save --data-urlencode 'node={"uuid":"<sony-dvbt-uuid>","status_period":30000}'
+curl -s http://127.0.0.1:9981/api/idnode/save --data-urlencode 'node={"uuid":"<sony-dvbt-uuid>","status_period":60000}'
 ```
 
-The cost: SNR and signal on **Status → Stream** update every 30 s instead of every second.
+The cost: SNR and signal on **Status → Stream** update once a minute instead of every second. Lock detection when tuning is separate, so channel changes stay quick: at 60 s, switching to a channel on another mux streamed after 2.5 s. The tuner failover these reads drive doesn't matter with one tuner.
 
 | TVN through TVHeadend | Damaged packets (te) | Gaps in the channel (cc) | What you see in Kodi |
 |---|---|---|---|
@@ -149,6 +149,24 @@ The cost: SNR and signal on **Status → Stream** update every 30 s instead of e
 | Status period 10000 ms | 0 in 22 min | 0.64/min (28 min watched) | Stable; now and then a single-frame blink |
 | **Status period 30000 ms** | 0 | 0.47/min (81 min watched) | Stable, with a quarter fewer gaps |
 | `dvbv5-zap`, TVHeadend stopped | none | 0 in 5½ min | Clean |
+
+#### Which reads lose packets (tested without TVHeadend)
+
+`dvbv5-zap` recorded TVP1 while [`fe-stats-poll.py`](../scripts/fe-stats-poll.py) read the tuner, and [`ts-gap-watch.py`](../scripts/ts-gap-watch.py) logged every packet gap with its time. Blocks of 2½ minutes alternated, so changing reception affected all of them alike:
+
+| Reads during recording | Time | Packet gaps | Damaged packets |
+|---|---|---|---|
+| None | 10 min | 0 | 0 |
+| Full statistics (SNR, signal, error counters) every 1 s | 10 min, 600 reads | 15 | 0 |
+| Lock status only, every 1 s | 7½ min, 450 reads | 0 | 0 |
+| Full statistics every 30 s | 20 min, 40 reads | 0 | 0 |
+
+- **Full statistics are the problem:** each full read has about a 1 in 40 chance of losing a packet. Every gap came 0.04–0.4 s after a read.
+- **Lock status is harmless:** reading only the lock status never lost a packet.
+- **Expected gaps from the reads themselves:** about one every 20 minutes at 30 s, and one every 40 minutes at 60 s. 60 s has been set since 23 December 2026; it hasn't been measured through TVHeadend yet.
+- **Not a reception effect:** C/N was 23–28 dB, rising after the antenna was refitted halfway through. A block recorded while the antenna was being refitted was left out.
+
+TVHeadend at 30 s still showed about one gap every 2 minutes in the measurement above, about 10 times what its reads explain. That was on the weaker TVN mux (22–23 dB, before the refit), so part of it may have been reception. Not retested since.
 
 #### How it was found (December 2026)
 
@@ -176,7 +194,8 @@ Lessons:
 - **Test one player at a time:** a second hardware decode while Kodi plays shares the decoder and stutters by itself.
 
 Open points:
-- About one gap every 2 minutes remains, with no damaged packets, so the packets are lost on the way rather than in the air. *Force old status* or a longer period is not tested.
+- About one gap every 2 minutes remained through TVHeadend at 30 s, more than its reads explain (see the test above); not retested after the antenna refit. *Force old status* is not tested.
+- A fix in the driver (`cxd2841er` or `rtl28xxu`) would let statistics reads leave the stream alone. TVHeadend has no lock-status-only mode.
 - The hardware decoder recovering only at IDR frames looks like a weakness in the Pi's HEVC path, in FFmpeg or the kernel driver.
 
 ### Trap: services found, but "Map services" creates no channels

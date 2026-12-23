@@ -79,7 +79,7 @@ Then read [page 4](docs/04-frequency-scanning.md) for the full-band scan and [pa
 9. **The full-band scan is slow.** 60 frequencies with `-T 2` take about 25 minutes. Scan once, then give TVHeadend only the muxes you found.
 10. **TVHeadend: OK scan but no channels?** Force a rescan. The first scan can finish without reading the PMTs, and TVHeadend won't map or stream a service until it has them.
 11. **No picture anywhere? Check the lock first.** The stick can get stuck at `Sync` after long use; reloading `dvb_usb_rtl28xxu` fixes it ([page 4](docs/04-frequency-scanning.md#no-picture-check-the-lock-first)).
-12. **Video loops through TVHeadend? Raise the tuner's status period.** Polling the stick's statistics every second (the default) loses packets, and the Pi 4's hardware decoder then repeats old frames until the next IDR frame. 30 s fixed it ([page 6](docs/06-tvheadend.md#raise-the-tuners-status-period)). Before blaming the antenna, compare with `dvbv5-zap … | mpv`, TVHeadend stopped.
+12. **Video loops through TVHeadend? Raise the tuner's status period.** Polling the stick's statistics every second (the default) loses packets, and the Pi 4's hardware decoder then repeats old frames until the next IDR frame. Polling every 30–60 s fixes it ([page 6](docs/06-tvheadend.md#raise-the-tuners-status-period)). Before blaming the antenna, compare with `dvbv5-zap … | mpv`, TVHeadend stopped.
 13. **Kodi on a Pi OS desktop:** start it with `--audio-backend=pulseaudio`, keep VNC viewers off while it plays (they fill the CMA pool), and set the desktop to 50 Hz yourself ([page 7](docs/07-kodi-deployment.md)).
 
 ## Status of this repo

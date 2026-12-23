@@ -126,7 +126,7 @@ Polish DVB-T2 uses 256-QAM, which needs a clean signal of roughly 20 dB C/N or m
 ## Known issues
 
 - **Kernel bug 217808:** some users see a short picture glitch (PES errors) every few seconds on this stick. Unresolved upstream. <https://bugzilla.kernel.org/show_bug.cgi?id=217808>
-- **Packet loss from status polling.** Reading the tuner's statistics while it streams loses TS packets. TVHeadend does it every second by default; raise its *Status period* ([page 6](06-tvheadend.md#raise-the-tuners-status-period)). It may be the same thing as bug 217808, but that is not proven.
+- **Packet loss from statistics reads.** Reading SNR, signal and error counters while the stick streams loses a TS packet on about 1 in 40 reads. Reading only the lock status is harmless. TVHeadend reads the full statistics every second by default; raise its *Status period* ([page 6](06-tvheadend.md#which-reads-lose-packets-tested-without-tvheadend)). It may be the same thing as bug 217808, but that is not proven.
 - **`rtl-sdr` blacklist:** if you have installed the `rtl-sdr` package, a file in `/etc/modprobe.d/` may blacklist `dvb_usb_rtl28xxu`, and `/dev/dvb` will not appear.
 - **Raspberry Pi OS** kernels have no `dynamic_debug`, so `cxd2841er` debug messages cannot be enabled without building your own kernel.
 - **Tuner can get stuck.** After long use the Sony frontend may stop locking on muxes it locked before (`Sync (0x0f)` only). Reload the driver or replug the stick: [page 4, troubleshooting](04-frequency-scanning.md#no-picture-check-the-lock-first).
