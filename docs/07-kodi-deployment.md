@@ -16,7 +16,7 @@ NAS ─SMB/NFS─► Kodi (films, series, music) and TVHeadend (recordings)
 
 | Component | Where | Why |
 |-----------|-------|-----|
-| USB tuner | Pi, a USB 2 port or a short extension | An extension made no difference here; TVHeadend's status period did ([page 6](06-tvheadend.md#raise-the-tuners-status-period)) |
+| USB tuner | Pi, a USB 2 port or a short extension | An extension made no difference here; TVHeadend's statistics polling did ([page 6](06-tvheadend.md#stop-the-tuners-statistics-polling)) |
 | TVHeadend | Same Pi (simplest) or a server | Owns the tuner, EPG, recordings |
 | Kodi | Pi on the TV's HDMI | Front-end, decodes HEVC, CEC remote |
 | Recordings / media | USB SSD or NAS | SD cards wear out |
@@ -95,7 +95,7 @@ By default Kodi also powers the TV on and switches its input when it starts, and
 
 Kodi on Pi OS is mainly built to run full-screen without a desktop (GBM). In a Wayland window it works as described above. For a TV-only Pi, LibreELEC or a console autostart (`kodi --standalone` with `--windowing=gbm`) avoids sharing the GPU and CMA with the desktop.
 
-**Video loops or wobble on live TV** came from TVHeadend polling the tuner every second, which loses packets on this stick. Set the tuner's *Status period* to 60000 ms ([page 6](06-tvheadend.md#raise-the-tuners-status-period)). How it was found, with the playback modes compared, is on the same page.
+**Video loops or wobble on live TV** came from TVHeadend polling the tuner every second, which loses packets on this stick. Set the tuner's *Status period* to 8000 ms and turn on *Force old status* ([page 6](06-tvheadend.md#stop-the-tuners-statistics-polling)). How it was found, with the playback modes compared, is on the same page.
 
 ### Run the TV output at 50 Hz
 

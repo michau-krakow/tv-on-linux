@@ -64,7 +64,7 @@ Open `http://<host>:9981`. The setup wizard works, but these are the steps that 
 2. **Configuration → DVB Inputs → TV adapters:**
    - Enable **Sony CXD2837ER DVB-T/T2/C** (frontend1).
    - **Disable Realtek RTL2832 (DVB-T)** (frontend0). Both share one tuner; if both are enabled, TVHeadend may pick the wrong one.
-   - On the Sony frontend set **Status period** to **60000** ms (default 1000). On this stick the default polling loses packets and makes Kodi loop video; see [below](#raise-the-tuners-status-period).
+   - On the Sony frontend set **Status period** to **8000** ms (default 1000) and turn on **Force old status**. On this stick the default polling loses packets and makes Kodi loop video; see [below](#stop-the-tuners-statistics-polling).
    - Assign the enabled frontend to a network (next step).
 3. **Configuration → DVB Inputs → Networks → Add → DVB-T Network:**
    - Name, for example `DVB-T PL`.
@@ -131,23 +131,26 @@ curl -s "$T/idnode/save" --data-urlencode "node=[{\"uuid\":\"<sony-dvbt-uuid>\",
 curl -s "$T/mpegts/mux/grid" | python3 -m json.tool | grep -E '"(name|scan_result|num_svc)"'   # scan_result 1 = OK
 ```
 
-### Raise the tuner's status period
+### Stop the tuner's statistics polling
 
-**Do this on the Astrometa stick, right after enabling the frontend.** TVHeadend reads the tuner's signal statistics every *Status period* (default 1000 ms). On this stick that polling costs TS packets. Each lost packet on the video makes the Pi 4's hardware decoder fail until the next IDR frame, up to 12 s on TVN, so Kodi shows short video loops while the sound plays on. Use 60000 ms.
+**Do this on the Astrometa stick, right after enabling the frontend.** TVHeadend reads the tuner's signal statistics every *Status period* (default 1000 ms). On this stick each full statistics read can lose a TS packet. Each lost packet on the video makes the Pi 4's hardware decoder fail until the next IDR frame, up to 12 s on TVN and for good on TVP2, so Kodi shows video loops while the sound plays on.
 
-Web UI: **Configuration → DVB Inputs → TV adapters → Sony CXD2837ER : DVB-T #1 → Status period = 60000**. API:
+On the Sony frontend (**Configuration → DVB Inputs → TV adapters → Sony CXD2837ER : DVB-T #1**) set both:
+
+- **Status period = 8000** ms. That's the longest TVHeadend allows: it clamps the value to 250–8000 ms (`MINMAX(lfe_status_period, 250, 8000)` in `linuxdvb_frontend.c`). Larger values are accepted and saved, but still mean 8 s.
+- **Force old status = on.** TVHeadend then asks for each value with the old ioctls (`FE_READ_SNR`, `FE_READ_BER` and so on). The `cxd2841er` driver doesn't implement them, so they fail at once without touching the chip, and TVHeadend stops asking. Only the cheap lock check is left.
 
 ```bash
-curl -s http://127.0.0.1:9981/api/idnode/save --data-urlencode 'node={"uuid":"<sony-dvbt-uuid>","status_period":60000}'
+curl -s http://127.0.0.1:9981/api/idnode/save --data-urlencode 'node={"uuid":"<sony-dvbt-uuid>","status_period":8000,"old_status":true}'
 ```
 
-The cost: SNR and signal on **Status → Stream** update once a minute instead of every second. Lock detection when tuning is separate, so channel changes stay quick: at 60 s, switching to a channel on another mux streamed after 2.5 s. The tuner failover these reads drive doesn't matter with one tuner.
+The cost: TVHeadend's **Status → Stream** and Kodi's signal display show no signal or SNR any more. Lock detection and tuning work as before. To check the signal, use `dvbv5-zap … -m` with TVHeadend stopped ([page 4](04-frequency-scanning.md)).
 
-| TVN through TVHeadend | Damaged packets (te) | Gaps in the channel (cc) | What you see in Kodi |
+| TVN or TVP2 through TVHeadend | Full statistics reads | Video packet gaps | What you see in Kodi |
 |---|---|---|---|
-| Status period 1000 ms | ~13/min on the mux | ~2/min | Loops every 1–2 min, sometimes wobble for seconds |
-| Status period 10000 ms | 0 in 22 min | 0.64/min (28 min watched) | Stable; now and then a single-frame blink |
-| **Status period 30000 ms** | 0 | 0.47/min (81 min watched) | Stable, with a quarter fewer gaps |
+| Status period 1000 ms | every 1 s | ~2/min, plus ~13 damaged packets/min on the mux | Loops every 1–2 min, sometimes wobble for seconds |
+| Status period 10000, 30000 or 60000 ms (all really 8000) | every 8 s | 0.47–0.64/min (TVN, 109 min); 0.5/min (TVP2, 10 min) | On TVN short loops; on TVP2 unwatchable |
+| **8000 ms + Force old status** | none | 0 in 15 min (TVP2, 26 December 2026) | Not watched in Kodi yet; the 15 min recording, hardware-decoded, had 0 failed and 0 repeated frames |
 | `dvbv5-zap`, TVHeadend stopped | none | 0 in 5½ min | Clean |
 
 #### Which reads lose packets (tested without TVHeadend)
@@ -162,11 +165,23 @@ The cost: SNR and signal on **Status → Stream** update once a minute instead o
 | Full statistics every 30 s | 20 min, 40 reads | 0 | 0 |
 
 - **Full statistics are the problem:** each full read has about a 1 in 40 chance of losing a packet. Every gap came 0.04–0.4 s after a read.
-- **Lock status is harmless:** reading only the lock status never lost a packet.
-- **Expected gaps from the reads themselves:** about one every 20 minutes at 30 s, and one every 40 minutes at 60 s. 60 s has been set since 23 December 2026; it hasn't been measured through TVHeadend yet.
+- **Lock status is harmless:** reading only the lock status never lost a packet. The kernel's own frontend thread does this every 200 ms anyway.
 - **Not a reception effect:** C/N was 23–28 dB, rising after the antenna was refitted halfway through. A block recorded while the antenna was being refitted was left out.
 
-TVHeadend at 30 s still showed about one gap every 2 minutes in the measurement above, about 10 times what its reads explain. That was on the weaker TVN mux (22–23 dB, before the refit), so part of it may have been reception. Not retested since.
+#### Finding the 8 s reads (ftrace, December 2026)
+
+At a 60 s status period TVP2 still lost about one video packet every 2 minutes, and the gaps were exact multiples of 8 s apart (224.01, 16.00, 88.02 and 119.97 s). The kernel's function tracer shows who touches the chip, at no cost to the stream:
+
+```bash
+T=/sys/kernel/tracing
+echo function | sudo tee $T/current_tracer
+printf '%s\n' cxd2841er_get_frontend cxd2841er_read_status_tc dvb_frontend_do_ioctl | sudo tee $T/set_ftrace_filter
+echo 1 | sudo tee $T/tracing_on; sleep 60; echo 0 | sudo tee $T/tracing_on
+sudo grep -v '^#' $T/trace | awk '{print $1, $(NF-1)}' | sed -E 's/-[0-9]+ / /' | sort | uniq -c
+echo nop | sudo tee $T/current_tracer
+```
+
+In 5 minutes TVHeadend's timer thread (`tvh:mtimer`) called `cxd2841er_get_frontend`, the full statistics read, 37 times, every 8.000 s. With *Force old status* on it called it 0 times in 3 minutes. The kernel's frontend thread (`kdvb-ad-0-fe-1`) calls only the lock check, every 200 ms, plus one full read after each tune.
 
 #### How it was found (December 2026)
 
@@ -185,18 +200,18 @@ It looked like reception for a long time, so this is the short version, to save 
    | 4 | `dvbv5-zap` → mpv, hardware decoding | **Smoothest:** no packet loss, no decode failure, sound in sync |
 
    Modes 1 and 4 share the tuner, antenna and decoder, so TVHeadend was the difference. `dvbv5-zap` stops reading the tuner's statistics once it streams; TVHeadend reads them every second.
-5. **Status period 10000 ms** fixed it, and 30000 ms helped a little more (table above).
+5. **A longer status period** cut the gaps but never stopped them, because TVHeadend clamps it to 8 s. ftrace found the 8 s reads, and *Force old status* removed them.
 
 Lessons:
 - **Compare against the direct path first.** Problems through TVHeadend: stop it, run `dvbv5-zap … -o - | mpv --hwdec=drm --vo=dmabuf-wayland -`, and see if they stay.
+- **Check that a setting does what it says.** The status period was saved as 60000 but ran at 8000; ftrace showed it in a minute.
 - **Software decoding is no way out on a Pi 4:** 1080p50 HEVC decodes at 0.46x real time.
 - **The kernel's `rpi-hevc-dec … Missing DPB AUX ent` messages are no gauge:** Kodi logs about 250 a minute even when the picture is clean.
 - **Test one player at a time:** a second hardware decode while Kodi plays shares the decoder and stutters by itself.
 
 Open points:
-- About one gap every 2 minutes remained through TVHeadend at 30 s, more than its reads explain (see the test above); not retested after the antenna refit. *Force old status* is not tested.
-- A fix in the driver (`cxd2841er` or `rtl28xxu`) would let statistics reads leave the stream alone. TVHeadend has no lock-status-only mode.
-- The hardware decoder recovering only at IDR frames looks like a weakness in the Pi's HEVC path, in FFmpeg or the kernel driver.
+- The hardware decoder recovering only at IDR frames looks like a weakness in the Pi's HEVC path, in FFmpeg or the kernel driver. TVP2 sends no IDR frames, so it stays broken after a single lost packet.
+- A driver fix (`cxd2841er`) would let statistics reads leave the stream alone, so signal values could come back.
 
 ### Trap: services found, but "Map services" creates no channels
 
@@ -237,7 +252,7 @@ sudo modprobe -r dvb_usb_rtl28xxu && sudo modprobe dvb_usb_rtl28xxu
 sudo systemctl start tvheadend
 ```
 
-More in [page 4, troubleshooting](04-frequency-scanning.md#no-picture-check-the-lock-first). Video loops or glitches while the lock is fine: check the [status period](#raise-the-tuners-status-period) first. A mux with *scan result FAIL* while the others are fine is usually reception on that frequency; 490 MHz failed in the morning and scanned OK an hour later.
+More in [page 4, troubleshooting](04-frequency-scanning.md#no-picture-check-the-lock-first). Video loops or glitches while the lock is fine: check the [statistics polling](#stop-the-tuners-statistics-polling) first. A mux with *scan result FAIL* while the others are fine is usually reception on that frequency; 490 MHz failed in the morning and scanned OK an hour later.
 
 ## Watching
 

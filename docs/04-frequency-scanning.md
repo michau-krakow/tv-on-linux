@@ -145,7 +145,7 @@ dvbv5-zap -a 0 -f 1 -c channels.conf TVN -p -o - | mpv --hwdec=drm --vo=dmabuf-w
 | One mux stops at `Sync`, the others lock | Reception on that frequency (transmitter work, interference, antenna moved) | Rescan that frequency later; nothing to fix in software |
 | `dvbv5-zap ... -o - \| mpv -` opens no window | No lock, so no data: mpv waits forever at `Reading from stdin...` | Check the lock with `-m` first |
 | `/dev/dvb` missing | `rtl-sdr` blacklist file in `/etc/modprobe.d/`, or SDR mode active | Remove the blacklist, `sudo modprobe dvb_usb_rtl28xxu` |
-| Picture glitches or loops through TVHeadend | TVHeadend polling the tuner every second loses packets | Raise the *Status period* ([page 6](06-tvheadend.md#raise-the-tuners-status-period)) |
+| Picture glitches or loops through TVHeadend | TVHeadend polling the tuner every second loses packets | Turn on *Force old status* ([page 6](06-tvheadend.md#stop-the-tuners-statistics-polling)) |
 | Picture glitches every few seconds, without TVHeadend | Kernel bug 217808 on this stick | Known, unresolved upstream |
 | Active antenna stops working | The stick gives no 5 V antenna power | Use a powered splitter or the amplifier's own PSU |
 

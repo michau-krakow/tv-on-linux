@@ -8,7 +8,7 @@ A docs repo, written while setting up live DVB-T2 TV on a Raspberry Pi 4: a USB 
 - **Tuner:** Rebel KOM1060 / Astrometa, USB `15f4:0131`. Always use **adapter 0, frontend 1** (the Sony CXD2837ER). It's one tuner: TVHeadend, `dvbv5-zap` and scans exclude each other.
 - **Channel list:** `~/dvb/channels.conf`. Recordings and scan output go in `~/dvb`, never in the repo; `.gitignore` drops `*.conf`, `*.ts` and `*.log`.
 - **TVHeadend:** native package, `tvheadend.service`, config in `/var/lib/tvheadend`. API on `http://127.0.0.1:9981/api`, with no password from 127.0.0.1. Muxes: 474, 482, 490, 506 and 650 MHz; TVN is on 490.
-  - The Sony DVB-T frontend's UUID is `c48a97b87ba09ebb34d601a496b83bf9`. Its `status_period` is 60000, and it must stay ≥10000: each full statistics read loses a TS packet about 1 time in 40 (page 6).
+  - The Sony DVB-T frontend's UUID is `c48a97b87ba09ebb34d601a496b83bf9`. Its `status_period` is 8000 (TVHeadend clamps it to 250–8000) and `old_status` is on, so TVHeadend never reads the full statistics: each full read loses a TS packet about 1 time in 40 (page 6). Keep both.
 - **Kodi 21:** autostarts at login from `~/.config/autostart/kodi.desktop`, with `--audio-backend=pulseaudio` (without it there's no sound). JSON-RPC is on TCP 9090 and the EventServer on UDP 9777. User keymaps are in `~/.kodi/userdata/keymaps/` and load only on a Kodi restart.
 - **`kodi-cec-watcher@$USER.service`:** installed from `scripts/`, it makes Kodi follow the TV's power and input.
   - When it starts Kodi itself, Kodi runs as the transient user unit `kodi-tv`.
@@ -30,6 +30,7 @@ A docs repo, written while setting up live DVB-T2 TV on a Raspberry Pi 4: a USB 
 | No picture anywhere | Tuner lock: `dvbv5-zap -a 0 -f 1 -c ~/dvb/channels.conf TVN -m` (stop TVHeadend first) | page 4 |
 | Every mux stuck at `Sync (0x0f)` | Reload `dvb_usb_rtl28xxu` | page 4 |
 | Video loops or wobble, sound fine | TVHeadend `status_period`; then compare with `dvbv5-zap … \| mpv` | page 6 |
+| Gaps every 8 s through TVHeadend | `old_status` still on? Trace `cxd2841er_get_frontend` with ftrace | page 6 |
 | Kodi hangs on stop, `-12` errors | CmaFree, wayvnc | page 7 |
 | mpv blue window | Use `--hwdec=drm --vo=dmabuf-wayland` | page 5 |
 | TV on, channel doesn't start | `journalctl -u kodi-cec-watcher@$USER -n 30` | manual |
