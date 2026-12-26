@@ -183,6 +183,66 @@ echo nop | sudo tee $T/current_tracer
 
 In 5 minutes TVHeadend's timer thread (`tvh:mtimer`) called `cxd2841er_get_frontend`, the full statistics read, 37 times, every 8.000 s. With *Force old status* on it called it 0 times in 3 minutes. The kernel's frontend thread (`kdvb-ad-0-fe-1`) calls only the lock check, every 200 ms, plus one full read after each tune.
 
+#### TVP2 never recovers: it sends no IDR frames (December 2026)
+
+TVP2 (482 MHz) stayed broken after a lost packet until the channel was changed. In a 3-minute recording of TVP2 there was one video packet gap, at 37.8 s:
+
+- **Keyframes:** 174 CRA keyframes, one every 0.96 s, and **no IDR frames at all**. TVN sends IDRs 0.04–12 s apart.
+- **Hardware decoding:** wrong from the gap to the end of the recording, 142.8 s. 7,134 frames were exact copies of earlier frames.
+- **Software decoding:** recovered within a fraction of a second.
+- **Joining mid-stream** was fine: the hardware decoder was wrong for only 0.2 s at the start.
+
+So the Pi's hardware HEVC path recovers from a mid-stream loss only at an IDR frame, which empties the decoder's stored reference frames. An HEVC keyframe comes in two kinds: an IDR is a hard reset, while a CRA lets the few frames right after it still refer to frames before it. Both are valid, and broadcasters choose. A correct decoder recovers at either; software decoding does, and so does the hardware path right after a channel change, when nothing is stored yet.
+
+Reception errors can't be avoided completely. The cause is a bug in the decoder driver, which the next section fixes.
+
+### Fix the decoder driver (rpi-hevc-dec)
+
+The Pi's HEVC decoding runs in three layers. Kodi (`CDVDVideoCodecDRMPRIME`) calls FFmpeg's HEVC decoder from the system `libavcodec61`. FFmpeg parses the stream, keeps the list of stored reference frames, and hands each frame to the kernel driver `rpi-hevc-dec` through the V4L2 request API (the `drm` hwaccel). The driver runs the hardware in two phases: phase 1 reads the compressed data, and phase 2 builds the picture from it and the reference frames.
+
+**Nothing to configure.** The driver has two module parameters, `debug` and `video_nr`, and no V4L2 control for errors. FFmpeg's HEVC decoder has no recovery option, and its generic flags changed nothing on the TVP2 recording (hardware decoding, first 60 s, gap at 37.8 s):
+
+| FFmpeg options | Failed frames | Repeated frames |
+|---|---|---|
+| Default, as Kodi uses it | 1,111 | 1,101, from 38.0 s to the end |
+| `-flags2 +showall`, `-flags +output_corrupt` or `-err_detect ignore_err` | 1,110–1,111 | 1,101 |
+| All of them, plus `-threads 1` | same | same |
+
+Kodi can't pass FFmpeg options anyway.
+
+**The bug, found with driver debug level 2 and a trace of the V4L2 buffers:**
+
+1. The damaged frame fails in phase 1. That's the only error the driver logs (`phase1_cb: Post wait: 0xffffffff`).
+2. Its error path, `phase2_err_claimed()`, **zeroes the frame's slot**: no picture, no motion vectors.
+3. The next frame refers to that slot. `find_slot()` falls back to the nearest valid slot, but it searches only this frame's own reference list. Once every slot in it is zeroed, or the motion-vector slot is, the frame fails with no log message, and its slot is zeroed too.
+4. At a CRA keyframe FFmpeg still lists the old frames, which are kept for the leading pictures. They're all zeroed, so even the keyframe fails, and the chain never ends. At an IDR (or after an *end of sequence*) FFmpeg sends an empty list. The driver then falls back to the frame's own slot, and decoding recovers.
+
+The V4L2 trace showed 112 capture buffers returned with the error flag in 40 s, after one logged error. The missing references at a channel change are a different case: the driver substitutes for them and recovers.
+
+**The fix:** [`rpi-hevc-dec-keep-failed-refs.patch`](../scripts/rpi-hevc-dec-keep-failed-refs.patch), 19 lines in `hevc_d_h265.c`.
+- **A failed frame keeps its slot.** The buffer holds a stale picture, which works as a reference; software decoders conceal errors the same way.
+- **A last resort in `find_slot()`:** with no valid slot left, it uses the frame being decoded.
+
+Tested 26 December 2026 on the TVP2 recording, hardware decoding, compared frame by frame with software decoding:
+
+| Driver | Failed frames | Repeated frames | Wrong picture after the gap |
+|---|---|---|---|
+| Stock, first 60 s | 1,111 | 1,101 | 22 s, to the end of the clip |
+| Patched, first 60 s | 1 | 0 | **0.76 s** (37.82–38.58 s), then identical to software decoding |
+| Patched, whole 181 s | 2 | 0 | the same; stock was wrong for 142.8 s |
+
+[`rpi-hevc-dec-fix.sh`](../scripts/rpi-hevc-dec-fix.sh) downloads the driver source at the running kernel's commit (from its Debian changelog), applies the patch and builds the module. It needs `linux-headers-rpi-v8`, which Pi OS installs.
+
+```bash
+scripts/rpi-hevc-dec-fix.sh load       # until the next reboot (stop Kodi first)
+scripts/rpi-hevc-dec-fix.sh install    # every boot, from /lib/modules/<kernel>/updates
+scripts/rpi-hevc-dec-fix.sh uninstall  # back to the stock driver
+```
+
+- **After a kernel upgrade,** run `install` again. The new kernel loads its stock driver until you do.
+- **The kernel is marked tainted** (`loading out-of-tree module taints kernel`). That's harmless, but say so in bug reports.
+- **The FFmpeg alternative:** the V4L2 hwaccel (`v4l2_req_hevc_vx.c`) could send an empty reference list for keyframes, or act as if an *end of sequence* came after a failed frame. That means rebuilding all of `libavcodec61`, which Kodi and mpv share, so the driver is the better place.
+
 #### How it was found (December 2026)
 
 It looked like reception for a long time, so this is the short version, to save the detour next time.
@@ -201,16 +261,18 @@ It looked like reception for a long time, so this is the short version, to save 
 
    Modes 1 and 4 share the tuner, antenna and decoder, so TVHeadend was the difference. `dvbv5-zap` stops reading the tuner's statistics once it streams; TVHeadend reads them every second.
 5. **A longer status period** cut the gaps but never stopped them, because TVHeadend clamps it to 8 s. ftrace found the 8 s reads, and *Force old status* removed them.
+6. **TVP2 never recovered**, which showed that the decoder needs an IDR. An *end of sequence* NAL inserted before a keyframe made it recover there, and the driver source showed why: a failed frame poisons every frame after it.
 
 Lessons:
 - **Compare against the direct path first.** Problems through TVHeadend: stop it, run `dvbv5-zap … -o - | mpv --hwdec=drm --vo=dmabuf-wayland -`, and see if they stay.
 - **Check that a setting does what it says.** The status period was saved as 60000 but ran at 8000; ftrace showed it in a minute.
 - **Software decoding is no way out on a Pi 4:** 1080p50 HEVC decodes at 0.46x real time.
-- **The kernel's `rpi-hevc-dec … Missing DPB AUX ent` messages are no gauge:** Kodi logs about 250 a minute even when the picture is clean.
+- **The kernel's `rpi-hevc-dec … Missing DPB AUX ent` messages are no gauge:** Kodi logs about 250 a minute even when the picture is clean, and a decode stuck for 3 minutes logged only 6.
 - **Test one player at a time:** a second hardware decode while Kodi plays shares the decoder and stutters by itself.
 
 Open points:
-- The hardware decoder recovering only at IDR frames looks like a weakness in the Pi's HEVC path, in FFmpeg or the kernel driver. TVP2 sends no IDR frames, so it stays broken after a single lost packet.
+- Send the driver patch to Raspberry Pi: the issue, root cause, patch and pull request steps are in [rpi-hevc-dec-patch.md](rpi-hevc-dec-patch.md).
+- The patched driver is installed (26 December 2026) but hasn't been watched live in Kodi for long yet.
 - A driver fix (`cxd2841er`) would let statistics reads leave the stream alone, so signal values could come back.
 
 ### Trap: services found, but "Map services" creates no channels

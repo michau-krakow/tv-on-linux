@@ -46,4 +46,4 @@ Check the watcher: `journalctl -u kodi-cec-watcher@$USER -f` shows the TV's powe
 | No sound | Kodi was started without `--audio-backend=pulseaudio`. Close it and start it from the menu. |
 | Remote does nothing | On the TV: *Settings → General → External Device Manager → Anynet+ (HDMI-CEC)* must be on. In Kodi: the CEC Adapter settings above. |
 | TV on, but the channel doesn't start | `journalctl -u kodi-cec-watcher@$USER -n 30`: it needs `power: on` and `active_pa: 4.0.0.0`. After the watcher restarts, it learns the input only when the TV announces it: switch the TV to another input and back to HDMI 4. |
-| Video loops a moment while the sound plays on | TVHeadend's tuner polling must be off ([page 6](06-tvheadend.md#stop-the-tuners-statistics-polling)). |
+| Video loops a moment while the sound plays on | TVHeadend's tuner polling must be off ([page 6](06-tvheadend.md#stop-the-tuners-statistics-polling)). If it never ends until you change channel, the patched decoder driver isn't loaded, for example after a reboot or a kernel upgrade ([page 6](06-tvheadend.md#fix-the-decoder-driver-rpi-hevc-dec)). |

@@ -1,0 +1,84 @@
+From efe4bcd353492ffadf65676a0a6771be4c9585b1 Mon Sep 17 00:00:00 2001
+From: michau <>
+Date: Sat, 26 Dec 2026 17:53:57 +0100
+Subject: [PATCH] media/hevc_d: Keep a failed frame usable as a reference
+
+When decoding a frame fails, phase2_err_claimed() clears the frame's
+slot (refybase, refcbase and colbase). A later frame that refers to it
+relies on find_slot() falling back to the slot with the nearest POC,
+but that search only looks at the slots in the frame's own reference
+list. Once all of those are cleared, or the collocated slot has no
+colbase, the frame fails too, without a log message, and its own slot
+is cleared in turn.
+
+So a single failure spreads to every following frame. A CRA does not
+stop it, because FFmpeg still lists the pictures kept for the RASL
+pictures after it, and all of those have failed. Only an IDR, which
+empties the DPB, recovers. Broadcast streams that send CRAs but no IDRs
+(for example TVP2 on Polish DVB-T2) stay broken after one lost TS
+packet until the decoder is reopened.
+
+Keep the failed frame's buffer and motion vector store in its slot, so
+that later frames can use its stale contents as a reference, as
+software decoders do. Clear the frame addresses early in setup, so that
+a setup failure does not leave addresses from an earlier frame. As a
+last resort, let find_slot() return the slot of the frame being
+decoded, which setup already does for missing DPB entries.
+
+Tested on a Pi 4 (6.18.65 and rpi-6.18.y) with ffmpeg -hwaccel drm on a
+60 s TVP2 recording with one lost TS packet at 37.8 s:
+
+  before: 1111 frames flagged as failed, picture wrong to the end
+  after:  1 frame flagged as failed, output identical to software
+          decoding from 0.76 s after the loss
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../platform/raspberrypi/hevc_dec/hevc_d_h265.c | 17 ++++++++++++++---
+ 1 file changed, 14 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/media/platform/raspberrypi/hevc_dec/hevc_d_h265.c b/drivers/media/platform/raspberrypi/hevc_dec/hevc_d_h265.c
+index 9a9f944..8f8cabd 100644
+--- a/drivers/media/platform/raspberrypi/hevc_dec/hevc_d_h265.c
++++ b/drivers/media/platform/raspberrypi/hevc_dec/hevc_d_h265.c
+@@ -1593,6 +1593,8 @@ static int hevc_d_h265_setup(struct hevc_d_ctx *ctx, struct hevc_d_run *run)
+ 	 * Set frame_slot and currpoc early as they are used in the error path
+ 	 */
+ 	de->mvbase = 0;
++	de->frame_luma_addr = 0;
++	de->frame_chroma_addr = 0;
+ 	de->cmd_len = 0;
+ 	de->dpbno_col = ~0U;
+ 	de->frame_slot = run->dst->vb2_buf.index;
+@@ -2002,9 +2004,15 @@ static void phase2_err_claimed(struct hevc_d_dev *const dev, void *v)
+ 	struct hevc_d_ctx *const ctx = de->ctx;
+ 	struct hevc_d_slot *const slot = ctx->slots + de->frame_slot;
+ 
+-	slot->refybase = 0;
+-	slot->refcbase = 0;
+-	slot->colbase = 0;
++	/*
++	 * Keep the slot usable as a reference. The buffer holds stale
++	 * picture data, which is a better reference than none: zeroing the
++	 * slot made every later frame that refers to it fail as well, and
++	 * the decode never recovered until an IDR emptied the DPB.
++	 */
++	slot->refybase = de->frame_luma_addr ? VC_ADDR(de->frame_luma_addr) : 0;
++	slot->refcbase = de->frame_chroma_addr ? VC_ADDR(de->frame_chroma_addr) : 0;
++	slot->colbase = de->mvbase;
+ 	slot->poc = de->rpi_currpoc;
+ 
+ 	phase2_done(dev, de, VB2_BUF_STATE_ERROR);
+@@ -2036,6 +2044,9 @@ static const struct hevc_d_slot *find_slot(struct hevc_d_dec_env *const de,
+ 			pocdiff = d;
+ 		}
+ 	}
++	/* Last resort: the frame being decoded (its slot is set by now) */
++	if (!slot)
++		slot = ctx->slots + de->frame_slot;
+ 	return slot;
+ }
+ 
+-- 
+2.47.3
+

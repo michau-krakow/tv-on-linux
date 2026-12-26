@@ -34,7 +34,7 @@ Without a backend, a desktop app (VLC, mpv, Kaffeine) opens `/dev/dvb` itself, a
 
 [`scripts/`](scripts/) holds helper scripts: a quick stick check, the full-band scan file builder, the scan, playback, a TVHeadend error counter, the Kodi CEC watcher service and a Kodi keymap. See [scripts/README.md](scripts/README.md) for the test procedure. The docs pages also give the plain bash commands, so the test scripts are optional.
 
-The one-page [Kodi TV user manual](docs/kodi-tv-user-manual.md) covers daily use of the Pi 4 setup.
+The one-page [Kodi TV user manual](docs/kodi-tv-user-manual.md) covers daily use of the Pi 4 setup. [rpi-hevc-dec-patch.md](docs/rpi-hevc-dec-patch.md) is the bug report and patch for the Pi's HEVC decoder driver, ready to send upstream.
 
 ## Quick start
 
@@ -79,7 +79,7 @@ Then read [page 4](docs/04-frequency-scanning.md) for the full-band scan and [pa
 9. **The full-band scan is slow.** 60 frequencies with `-T 2` take about 25 minutes. Scan once, then give TVHeadend only the muxes you found.
 10. **TVHeadend: OK scan but no channels?** Force a rescan. The first scan can finish without reading the PMTs, and TVHeadend won't map or stream a service until it has them.
 11. **No picture anywhere? Check the lock first.** The stick can get stuck at `Sync` after long use; reloading `dvb_usb_rtl28xxu` fixes it ([page 4](docs/04-frequency-scanning.md#no-picture-check-the-lock-first)).
-12. **Video loops through TVHeadend? Stop the tuner's statistics polling.** Reading the stick's statistics loses packets, and the Pi 4's hardware decoder then repeats old frames until the next IDR frame. TVHeadend clamps its status period to 8 s, so only *Force old status* stops the reads ([page 6](docs/06-tvheadend.md#stop-the-tuners-statistics-polling)). Before blaming the antenna, compare with `dvbv5-zap … | mpv`, TVHeadend stopped.
+12. **Video loops through TVHeadend? Stop the tuner's statistics polling.** Reading the stick's statistics loses packets, and the Pi 4's hardware decoder then repeats old frames until the next IDR frame. TVHeadend clamps its status period to 8 s, so only *Force old status* stops the reads ([page 6](docs/06-tvheadend.md#stop-the-tuners-statistics-polling)). Channels without IDR frames (TVP2) also need the patched decoder driver ([page 6](docs/06-tvheadend.md#fix-the-decoder-driver-rpi-hevc-dec)). Before blaming the antenna, compare with `dvbv5-zap … | mpv`, TVHeadend stopped.
 13. **Kodi on a Pi OS desktop:** start it with `--audio-backend=pulseaudio`, keep VNC viewers off while it plays (they fill the CMA pool), and set the desktop to 50 Hz yourself ([page 7](docs/07-kodi-deployment.md)).
 
 ## Status of this repo
@@ -93,7 +93,10 @@ Written in December 2026 from a work in progress setup. Open items:
 - [x] TVHeadend native on the Pi 4: 5 muxes, 39 channels, HTTP stream decoded in hardware by mpv ([page 6](docs/06-tvheadend.md#tested-setup-pi-os-trixie-native-package-december-2026))
 - [x] Kodi on the Pi 4 desktop with TVHeadend, CEC remote navigation, and Kodi following the TV's power and input ([page 7](docs/07-kodi-deployment.md), [user manual](docs/kodi-tv-user-manual.md))
 - [x] Video loops through TVHeadend found and fixed ([page 6](docs/06-tvheadend.md#stop-the-tuners-statistics-polling))
+- [x] TVP2 loops that never ended: the channel sends no IDR frames, and a bug in `rpi-hevc-dec` makes one failed frame break every later one until an IDR. Fixed with a 19-line driver patch ([page 6](docs/06-tvheadend.md#fix-the-decoder-driver-rpi-hevc-dec))
+- [ ] Send the `rpi-hevc-dec` patch to Raspberry Pi: branch, summary and steps in [rpi-hevc-dec-patch.md](docs/rpi-hevc-dec-patch.md)
 - [x] The remaining gap every 2 minutes through TVHeadend: its status period is clamped to 8 s; *Force old status* stopped the reads (0 gaps in 15 min)
+- [ ] Watch TVP2 in Kodi with the patched driver (installed 26 December 2026) for a few days; `uninstall` it if anything goes wrong
 - [ ] Android direct-USB test (OnePlus 12 + hub)
 
 ## License

@@ -1,0 +1,43 @@
+--- a/drivers/media/platform/raspberrypi/hevc_dec/hevc_d_h265.c
++++ b/drivers/media/platform/raspberrypi/hevc_dec/hevc_d_h265.c
+@@ -1589,6 +1589,11 @@
+ 
+ 	/* Frame start */
+ 
++	/* Not yet valid: the error path reads these */
++	de->frame_luma_addr = 0;
++	de->frame_chroma_addr = 0;
++	de->mvbase = 0;
++
+ 	if (!is_sps_set(run->h265.sps)) {
+ 		v4l2_warn(&dev->v4l2_dev, "SPS never set\n");
+ 		goto fail;
+@@ -1991,9 +1996,15 @@
+ 	struct hevc_d_ctx *const ctx = de->ctx;
+ 	struct hevc_d_slot *const slot = ctx->slots + de->frame_slot;
+ 
+-	slot->refybase = 0;
+-	slot->refcbase = 0;
+-	slot->colbase = 0;
++	/*
++	 * Keep the slot usable as a reference. The buffer holds stale
++	 * picture data, which is a better reference than none: zeroing the
++	 * slot made every later frame that refers to it fail as well, and
++	 * the decode never recovered until an IDR emptied the DPB.
++	 */
++	slot->refybase = de->frame_luma_addr ? VC_ADDR(de->frame_luma_addr) : 0;
++	slot->refcbase = de->frame_chroma_addr ? VC_ADDR(de->frame_chroma_addr) : 0;
++	slot->colbase = de->mvbase;
+ 	slot->poc = de->rpi_currpoc;
+ 
+ 	phase2_done(dev, de, VB2_BUF_STATE_ERROR);
+@@ -2021,6 +2032,9 @@
+ 			pocdiff = d;
+ 		}
+ 	}
++	/* Last resort: the frame being decoded (its slot is set by now) */
++	if (!slot)
++		slot = ctx->slots + de->frame_slot;
+ 	return slot;
+ }
+ 
